@@ -1,0 +1,11 @@
+GASCAST_BIND=127.0.0.1
+GASCAST_PORT=2323
+STATION_LAT=44.3655888383307
+STATION_LON=9.342405589620556
+APRS_BEACON=no
+APRS_OBJECT=no
+# Optional map longitude for the named object only (default: STATION_LON).
+APRS_OBJECT_LON=9.34316667
+# Uncomment and replace these placeholders in /etc/gascast.conf.
+# APRS_PASSCODE='YOUR_APRS_IS_PASSCODE'
+# APRS_FI_API_KEY='YOUR_APRS_FI_API_KEY'

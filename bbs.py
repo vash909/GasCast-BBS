@@ -1,0 +1,510 @@
+import argparse
+import asyncio
+import getpass
+import logging
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import time
+from functools import lru_cache
+from pathlib import Path
+
+from aprsfi import SOURCE, LookupUnavailable, StationDirectory, last_report, timestamp
+from artwork import AMBER, ICE, INK, LEAF, TEAL
+from propagation import BANDS, prediction
+from radio import CALL, STATION, Radio, utc
+from storage import DATA, NAME, create_user, database, deliver, digest, verify
+from terminal import Terminal, clean, menu_key
+
+LOG = logging.getLogger("gascast")
+
+
+def system_info():
+    cpu = Path("/proc/cpuinfo").read_text()
+    name = re.search(r"^model name\s*:\s*(.+)", cpu, re.MULTILINE)
+    mem = dict(
+        re.findall(
+            r"^(\w+):\s*(\d+) kB", Path("/proc/meminfo").read_text(), re.MULTILINE
+        )
+    )
+    total, avail = int(mem["MemTotal"]), int(mem["MemAvailable"])
+    disk = shutil.disk_usage(DATA)
+    return {
+        "CPU": name[1] if name else os.uname().machine,
+        "RAM": f"{(total - avail) // 1024}/{total // 1024} MiB used",
+        "Disk": f"{disk.used / 2**30:.1f}/{disk.total / 2**30:.1f} GiB used",
+        "uname -a": uname_all(),
+    }
+
+
+@lru_cache(maxsize=1)
+def uname_all():
+    return subprocess.check_output(["uname", "-a"], text=True).rstrip("\n")
+
+
+async def compose(t):
+    t.write("Enter up to 20 lines. A dot on its own sends. /cancel discards.\n")
+    lines = []
+    for _ in range(21):
+        line = await t.ask("> ", 200)
+        if line == "/cancel":
+            return ""
+        if line == ".":
+            return "\n".join(lines).strip()
+        if len(lines) == 20:
+            t.write("Line limit reached. Draft discarded.\n")
+            return ""
+        lines.append(line)
+    return ""
+
+
+class Board:
+    def __init__(self, db):
+        self.db = db
+        self.radio = Radio(db)
+        self.directory = StationDirectory()
+        self.password_slot = asyncio.Semaphore(1)
+        self.forecast_slot = asyncio.Semaphore(1)
+        self.sessions = 0
+
+    async def login(self, t):
+        t.page("GasCast BBS")
+        t.write(
+            "Telnet sends your login in plain text. Use a password you do not\n"
+            "use anywhere else.\n"
+            + "    ".join(
+                (
+                    menu_key("L", "Log in"),
+                    menu_key("N", "New account"),
+                    menu_key("Q", "Quit"),
+                )
+            )
+            + "\n"
+        )
+        choice = (await t.ask("Select > ")).strip().lower()
+        if choice not in ("l", "n", ""):
+            return
+        if choice == "n":
+            name = (
+                (await t.ask("New username (2-16 letters, numbers, - or _) > "))
+                .strip()
+                .lower()
+            )
+            if not NAME.fullmatch(name) or name == "sysop":
+                t.write("Username unavailable or invalid.\n")
+                return
+            password = await t.ask(
+                "Dedicated password (8-100 characters) > ", secret=True
+            )
+            if (
+                password != await t.ask("Repeat password > ", secret=True)
+                or len(password) < 8
+            ):
+                t.write("Password too short or confirmation differs.\n")
+                return
+            salt = os.urandom(16)
+            async with self.password_slot:
+                fingerprint = await asyncio.to_thread(digest, password, salt)
+            try:
+                self.db.execute(
+                    "INSERT INTO users VALUES(?,?,?)", (name, salt, fingerprint)
+                )
+            except sqlite3.IntegrityError:
+                t.write("Username unavailable.\n")
+                return
+            t.write("Account created.\n")
+            return name
+        for _ in range(3):
+            name = (await t.ask("Username > ")).strip().lower()
+            password = await t.ask("Password > ", secret=True)
+            row = self.db.execute(
+                "SELECT * FROM users WHERE name=?", (name,)
+            ).fetchone()
+            async with self.password_slot:
+                if await asyncio.to_thread(verify, row, password):
+                    return name
+            t.write("Login failed.\n")
+
+    async def client(self, r, w):
+        if self.sessions >= 16:
+            w.write(b"All lines busy. Please call again.\r\n")
+            w.close()
+            return
+        self.sessions += 1
+        t = Terminal(r, w)
+        try:
+            await t.negotiate()
+            user = await self.login(t)
+            while user:
+                t.home(system_info())
+                choice = (await t.ask(f"{user} @ GasCast > ")).strip().lower()
+                if choice == "q":
+                    break
+                if choice == "1":
+                    await self.mail(t, user)
+                elif choice == "2":
+                    await self.news(t)
+                elif choice in ("3", "4"):
+                    await self.spots(t, "DX" if choice == "3" else "RBN")
+                elif choice == "5":
+                    await self.forecast(t)
+                elif choice == "6":
+                    await self.aprs(t, user)
+            t.write("73 from GasCast.\x1b[0m\n")
+            await w.drain()
+        except (
+            OSError,
+            EOFError,
+            TimeoutError,
+            asyncio.IncompleteReadError,
+            asyncio.LimitOverrunError,
+        ):
+            pass
+        finally:
+            self.sessions -= 1
+            w.close()
+
+    async def mail(self, t, user):
+        offset = 0
+        while True:
+            t.page("Mail")
+            rows = self.db.execute(
+                "SELECT * FROM mail WHERE dest=? ORDER BY id DESC LIMIT 10 OFFSET ?",
+                (user, offset),
+            ).fetchall()
+            if rows:
+                t.write(
+                    TEAL
+                    + "  ID  RECEIVED (UTC)     FROM              SUBJECT"
+                    + INK
+                    + "\n"
+                )
+            for row in rows:
+                t.write(
+                    f"{AMBER}{row['id']:4}{INK}  {row['created'][:16]}Z  {ICE}{row['sender']:<16}{INK}  {row['subject'][: max(8, t.span - 43)]}\n"
+                )
+            if not rows:
+                t.write("No messages on this page.\n")
+            cmd = (
+                await t.ask(
+                    "Message ID / [W] Write / [N] Next / [P] Previous / [B] Back > "
+                )
+            ).lower()
+            if cmd == "b":
+                return
+            if cmd in ("p", "n"):
+                offset = (
+                    max(0, offset - 10)
+                    if cmd == "p"
+                    else offset + (10 if len(rows) == 10 else 0)
+                )
+                continue
+            if cmd == "w":
+                dest = (await t.ask("To username > ")).strip().lower()
+                if not self.db.execute(
+                    "SELECT 1 FROM users WHERE name=?", (dest,)
+                ).fetchone():
+                    t.write("User not found.\n")
+                    await t.ask("Enter to continue > ")
+                    continue
+                subject = (await t.ask("Subject > ", 60)).strip() or "(no subject)"
+            else:
+                row = next((row for row in rows if str(row["id"]) == cmd), None)
+                if not row:
+                    continue
+                t.paragraph(
+                    f"From {row['sender']}   {row['created']} UTC\n{row['subject']}\n\n{row['body']}"
+                )
+                if (await t.ask("[R] Reply / Enter for inbox > ")).lower() != "r":
+                    continue
+                dest = row["sender"]
+                if dest.startswith("APRS/"):
+                    await self.aprs_send(t, user, dest[5:])
+                    continue
+                subject = ("Re: " + row["subject"].removeprefix("Re: "))[:60]
+            body = await compose(t)
+            if body:
+                deliver(self.db, dest, user, subject, body)
+                t.write("Delivered.\n")
+            await t.ask("Enter for inbox > ")
+
+    async def news(self, t):
+        while True:
+            t.page("News")
+            cats = [
+                r[0]
+                for r in self.db.execute(
+                    "SELECT DISTINCT category FROM news ORDER BY category"
+                )
+            ]
+            for i, cat in enumerate(cats, 1):
+                t.write(menu_key(i, clean(cat)) + "\n")
+            c = await t.ask("Category number / [B] Back > ")
+            if not c.isdigit() or not 1 <= int(c) <= len(cats):
+                return
+            offset = 0
+            while True:
+                category = cats[int(c) - 1]
+                t.page("News")
+                t.paragraph(category)
+                rows = self.db.execute(
+                    "SELECT * FROM news WHERE category=? ORDER BY created DESC,id DESC LIMIT 10 OFFSET ?",
+                    (category, offset),
+                ).fetchall()
+                for row in rows:
+                    t.write(
+                        f"{AMBER}{row['id']:4}{INK}  {row['created'][:10]}  {clean(row['title'])[: max(12, t.span - 18)]}\n"
+                    )
+                cmd = (
+                    await t.ask(
+                        "Article ID / [N] Next / [P] Previous / [B] Categories > "
+                    )
+                ).lower()
+                if cmd == "b":
+                    break
+                if cmd in ("n", "p"):
+                    offset = (
+                        max(0, offset - 10)
+                        if cmd == "p"
+                        else offset + (10 if len(rows) == 10 else 0)
+                    )
+                for row in rows:
+                    if cmd == str(row["id"]):
+                        t.paragraph(
+                            f"{row['title']}\n{row['created']} UTC\n\n{row['body']}"
+                        )
+                        await t.ask("Enter for articles > ")
+
+    async def spots(self, t, name):
+        call = ""
+        if name == "RBN":
+            t.page("Reverse Beacon Network")
+            call = (
+                (await t.ask("Spotted callsign (Enter for latest) > ", 20))
+                .strip()
+                .upper()
+            )
+        while True:
+            t.page("DX Cluster" if name == "DX" else "Reverse Beacon Network")
+            t.write(
+                f"{name} feed: {self.radio.state[name]}  {call}\n"
+                + TEAL
+                + f"{'UTC':<7}{'kHz':<11}{'Station':<14}{'Receiver':<15}Report"
+                + INK
+                + "\n"
+            )
+            count = 0
+            for ts, rx, freq, dx, detail, hour in self.radio.spots[name]:
+                if (call and dx != call) or time.time() - ts > 86400:
+                    continue
+                t.write(
+                    f"{hour}Z  {AMBER}{freq:<9}{INK}  {ICE}{dx:<12}{INK}  {rx:<13}  {detail[: max(8, t.span - 47)]}\n"
+                )
+                count += 1
+                if count >= min(40, 12 + max(0, t.rows - 26)):
+                    break
+            if not count:
+                t.write("No matching spots received in the current buffer.\n")
+            if (await t.ask("[R] Refresh / [B] Back > ")).lower() != "r":
+                return
+
+    async def forecast(self, t):
+        t.page("HF Propagation")
+        t.write(
+            "GasCast to your destination | monthly median, short path, 100 W\n"
+            "0 dBi antennas | required SNR 24 dB-Hz | reliability by UTC hour\n"
+        )
+        try:
+            lat = float(await t.ask("Receiver latitude (-90..90) > ", 12))
+            lon = float(await t.ask("Receiver longitude (-180..180) > ", 12))
+            ssn = int(
+                await t.ask("Smoothed sunspot number for this scenario [100] > ", 3)
+                or "100"
+            )
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180 and 0 <= ssn <= 400):
+                raise ValueError
+            async with self.forecast_slot:
+                forecast = await asyncio.to_thread(prediction, lat, lon, ssn)
+            while True:
+                t.write("Bands in metres: " + " ".join(map(str, BANDS)) + "\n")
+                band = await t.ask("Band / [B] Back > ")
+                if band.lower() == "b":
+                    return
+                if not band.isdigit() or int(band) not in BANDS:
+                    continue
+                start = int(await t.ask("First UTC hour (0..23) > ", 2))
+                end = int(await t.ask("Last UTC hour (0..23) > ", 2))
+                if not (0 <= start <= 23 and 0 <= end <= 23):
+                    raise ValueError
+                t.write(f"{band} m / {BANDS[int(band)]} MHz    Circuit reliability\n")
+                for step in range((end - start) % 24 + 1):
+                    hour = (start + step) % 24
+                    value = forecast[hour][int(band)]
+                    t.write(
+                        f"{hour:02d}:00Z   "
+                        + (
+                            "unavailable"
+                            if value is None
+                            else f"{value:3}% " + LEAF + "#" * (value // 5) + INK
+                        )
+                        + "\n"
+                    )
+        except (ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
+            LOG.info("Forecast ended: %s", type(exc).__name__)
+            t.write(
+                "Check coordinates, sunspot number and hours. If valid, ask the sysop\n"
+                "to check the VOACAP installation.\n"
+            )
+            await t.ask("Enter to return > ")
+
+    async def aprs_send(self, t, user, dest=None):
+        dest = (
+            dest
+            or (await t.ask("APRS destination including optional SSID > ", 9))
+            .strip()
+            .upper()
+        )
+        prefix = f"BBS/{user}: "
+        try:
+            if not CALL.fullmatch(dest):
+                raise ValueError("Invalid APRS station.")
+            body = await t.ask(
+                f"{67 - len(prefix)} ASCII characters available (Enter cancels) > ",
+                67 - len(prefix),
+            )
+            if body:
+                await self.radio.send(dest, user, body)
+                t.write("Submitted to APRS-IS.\n")
+        except (ValueError, OSError) as exc:
+            t.paragraph(str(exc))
+        await t.ask("Enter to continue > ")
+
+    async def aprs(self, t, user):
+        while True:
+            t.page("APRS")
+            t.write(
+                f"{STATION}  {self.radio.state['APRS']}\n"
+                "Incoming messages: start with @username to route to a mailbox.\n"
+                "Other messages go to the sysop. Read replies in Mail.\n"
+            )
+            cmd = (
+                await t.ask("[S] Send message / [L] Station lookup / [B] Back > ")
+            ).lower()
+            if cmd == "b":
+                return
+            if cmd == "s":
+                await self.aprs_send(t, user)
+            if cmd == "l":
+                await self.lookup(t)
+
+    async def lookup(self, t):
+        call = (await t.ask("Station callsign, optional SSID > ", 9)).strip().upper()
+        if not CALL.fullmatch(call):
+            t.write("Invalid callsign.\n")
+            return
+        while True:
+            t.page("APRS")
+            t.write(f"Querying aprs.fi for {call} ...  {SOURCE}\n")
+            await t.w.drain()
+            try:
+                rows = await self.directory.lookup(call)
+            except LookupUnavailable as exc:
+                t.paragraph(str(exc))
+                if (await t.ask("[R] Retry / [B] Back > ")).lower() == "r":
+                    continue
+                return
+            while True:
+                t.page("APRS")
+                t.write(f"Station lookup: {call}   Source: {SOURCE}\n")
+                if not rows:
+                    t.write("No station reports found on aprs.fi.\n")
+                else:
+                    t.write("Station       Latest position or status report (UTC)\n")
+                for i, row in enumerate(rows, 1):
+                    ts = last_report(row)
+                    t.write(f"[{i}] {row['name']:<9} {utc(ts) if ts else 'Unknown'}\n")
+                cmd = (
+                    await t.ask("Station number / [R] Refresh / [B] Back > ")
+                ).lower()
+                if cmd == "b":
+                    return
+                if cmd == "r":
+                    break
+                if not cmd.isdigit() or not 1 <= int(cmd) <= len(rows):
+                    continue
+                row = rows[int(cmd) - 1]
+                name = row["name"]
+                t.page("APRS")
+                t.paragraph(f"{name}   Source: {SOURCE}/info/a/{name}")
+                for label, field in (
+                    ("Position reported", "lasttime"),
+                    ("Status reported", "status_lasttime"),
+                ):
+                    ts = timestamp(row, field)
+                    if ts:
+                        t.write(f"{label}: {utc(ts)}\n")
+                for field, label in (
+                    ("lat", "Latitude"),
+                    ("lng", "Longitude"),
+                    ("comment", "Comment"),
+                    ("status", "Status"),
+                    ("speed", "Speed (km/h)"),
+                    ("course", "Course (degrees)"),
+                    ("altitude", "Altitude (m)"),
+                    ("path", "APRS path"),
+                ):
+                    if row.get(field) not in (None, ""):
+                        t.paragraph(f"{label}: {clean(row[field])}")
+                heard = self.db.execute(
+                    "SELECT seen FROM stations WHERE call=?", (name,)
+                ).fetchone()
+                if heard:
+                    t.write(f"Last packet heard by this BBS (local): {utc(heard[0])}\n")
+                await t.ask("Enter for matches > ")
+
+
+async def serve(db):
+    board = Board(db)
+    tasks = []
+    for name in ("DX", "RBN"):
+        tasks.append(
+            asyncio.create_task(
+                board.radio.reconnect(name, lambda n=name: board.radio.cluster(n))
+            )
+        )
+    tasks.append(asyncio.create_task(board.radio.reconnect("APRS", board.radio.aprs)))
+    server = await asyncio.start_server(
+        board.client,
+        os.getenv("GASCAST_BIND", "127.0.0.1"),
+        int(os.getenv("GASCAST_PORT", "2323")),
+        limit=8192,
+    )
+    async with server:
+        await server.serve_forever()
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    logging.basicConfig(level=logging.INFO)
+    parser = argparse.ArgumentParser()
+    subs = parser.add_subparsers(dest="action", required=True)
+    subs.add_parser("serve")
+    p = subs.add_parser("add-user")
+    p.add_argument("username")
+    p = subs.add_parser("post")
+    p.add_argument("category")
+    p.add_argument("title")
+    p.add_argument("file", type=Path)
+    args = parser.parse_args()
+    db = database()
+    if args.action == "serve":
+        asyncio.run(serve(db))
+    elif args.action == "add-user":
+        create_user(db, args.username.lower(), getpass.getpass())
+    elif args.action == "post":
+        db.execute(
+            "INSERT INTO news(category,title,body) VALUES(?,?,?)",
+            (args.category, args.title, args.file.read_text()),
+        )

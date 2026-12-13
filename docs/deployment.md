@@ -1,0 +1,76 @@
+# GasCast deployment
+
+## Alpine installation
+
+The runtime uses Python 3.11 or newer with asyncio, SQLite, aprslib 0.7.2 and a
+native VOACAP executable. The deployed service runs as `gascast`, with up to
+16 simultaneous Telnet sessions. During LAN testing on the single-core Sempron
+the BBS process used about 20 MiB resident with live feeds and interactive
+sessions. Sustained load can increase memory use as the spot buffers fill.
+
+On a fresh Alpine target, run the following from the repository root as root.
+
+```sh
+apk add python3 py3-pip libgfortran
+addgroup -S gascast
+adduser -S -D -H -G gascast gascast
+mkdir -p /opt/gascast /var/lib/gascast
+chown gascast:gascast /var/lib/gascast
+chmod 700 /var/lib/gascast
+python3 -m venv --without-pip /opt/gascast-venv
+python3 -m pip --python /opt/gascast-venv/bin/python install -r requirements.txt
+cp *.py /opt/gascast/
+cp -r tests /opt/gascast/
+cp deploy/gascast /etc/init.d/gascast
+chmod 755 /etc/init.d/gascast
+(umask 077 && cp deploy/gascast.conf.example /etc/gascast.conf)
+```
+
+Build VOACAP from the upstream source archive distributed by Debian. Its install
+step builds and installs the binary coefficient files used by the board.
+
+```sh
+apk add --virtual .gascast-voa-build gfortran make gcc musl-dev
+cd /tmp
+wget https://deb.debian.org/debian/pool/main/v/voacapl/voacapl_0.7.7.orig.tar.gz
+echo 'a44d3cbac70074ad50ecea6b7bf6046bf8136b6356f0af1811c9a8f316e01338  voacapl_0.7.7.orig.tar.gz' | sha256sum -c -
+tar xzf voacapl_0.7.7.orig.tar.gz
+cd jawatson-voacapl-c12a98b
+./configure --prefix=/opt/gascast-voacap FFLAGS='-O2 -std=legacy'
+make -j1
+make install
+apk del .gascast-voa-build
+```
+
+Set `GASCAST_BIND` to the LAN interface address in `/etc/gascast.conf`.
+Set `APRS_FI_API_KEY` there to the key from the operator’s aprs.fi account for station lookup.
+Set `APRS_PASSCODE` there and enable `APRS_BEACON=yes` and `APRS_OBJECT=yes`
+after confirming the station coordinates. The file is sourced by OpenRC as
+root and must be writable and readable only by root. The live configuration
+and router credentials belong outside the project. Optional overrides include
+`DX_HOST`, `DX_PORT`, `RBN_HOST`, `RBN_PORT`, `CLUSTER_CALL`, `APRS_HOST`,
+`APRS_PORT`, `GASCAST_DATA` and `VOACAP_PREFIX`.
+
+```sh
+cd /opt/gascast
+/opt/gascast-venv/bin/python -m unittest discover -s tests -v
+su -s /bin/sh gascast -c '/opt/gascast-venv/bin/python /opt/gascast/bbs.py add-user sysop'
+rc-service gascast start
+rc-update add gascast default
+```
+
+The account, mailbox, article and station database is
+`/var/lib/gascast/bbs.sqlite`. For a live backup use SQLite's backup API.
+For an offline backup stop the service and copy the entire data directory.
+
+## 44net forwarding
+
+Test the BBS from the LAN before changing the router. Record the current Telnet
+forward and its destination for rollback. Forward the public tunnel port to the
+BBS host on TCP 2323 and verify the banner from outside the LAN.
+
+The example in `deploy/40-gascast-return.nft` illustrates the return-path
+rule for an OpenWrt installation using mark 0x45. Adapt the example LAN address,
+interface, tunnel endpoint and mark to the router's own policy routing before
+installing it. To roll back, restore the previous forward, remove the new
+return-path rule, reload the firewall and verify the previous banner.

@@ -1,2 +1,21 @@
-/__pycache__
-/config.toml
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+.venv/
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-*
+gascast.conf
+config.toml
+*.pem
+*.key
+gascast-sysop-password
+.local/
+
+# Operator notes and third-party visual reference kept in the local workspace.
+/AGENTS.md
+/BBS-PROGETTO.txt
+/images.jpg

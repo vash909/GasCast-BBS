@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+description="GasCast amateur radio Telnet BBS"
+command=/opt/gascast-venv/bin/python
+command_args="/opt/gascast/bbs.py serve"
+command_user="gascast:gascast"
+supervisor=supervise-daemon
+respawn_delay=3
+output_logger="logger -t gascast"
+error_logger="logger -t gascast"
+
+depend() {
+    need net
+}
+
+start_pre() {
+    set -a
+    . /etc/gascast.conf
+    set +a
+}

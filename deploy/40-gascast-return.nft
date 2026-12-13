@@ -1,0 +1,6 @@
+# Replace the documentation address 192.0.2.10 with the BBS host on your LAN.
+# Reply traffic for the Telnet DNAT uses OpenWrt's existing wg44 policy.
+chain gascast_telnet_return {
+    type filter hook prerouting priority mangle - 1; policy accept;
+    iifname "br-lan" ip saddr 192.0.2.10 tcp sport 2323 ct direction reply ct status dnat ct original ip daddr 44.30.181.181 ct original proto-dst 23 counter meta mark set 0x45
+}
