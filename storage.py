@@ -16,8 +16,11 @@ def database():
     db.row_factory = sqlite3.Row
     db.executescript("""
         PRAGMA journal_mode=WAL;
+        PRAGMA foreign_keys=ON;
         CREATE TABLE IF NOT EXISTS service_state(name TEXT PRIMARY KEY, value INTEGER);
         CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, salt BLOB, digest BLOB);
+        CREATE TABLE IF NOT EXISTS bulletin_sysops(
+            name TEXT PRIMARY KEY REFERENCES users(name) ON DELETE CASCADE);
         CREATE TABLE IF NOT EXISTS mail(id INTEGER PRIMARY KEY, dest TEXT, sender TEXT,
             subject TEXT, body TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
         CREATE INDEX IF NOT EXISTS mailbox ON mail(dest,id);
@@ -66,4 +69,19 @@ def deliver(db, dest, sender, subject, body):
     db.execute(
         "INSERT INTO mail(dest,sender,subject,body) VALUES (?,?,?,?)",
         (dest, sender, subject, body),
+    )
+
+
+def can_publish(db, user):
+    return (
+        user == "sysop"
+        or db.execute("SELECT 1 FROM bulletin_sysops WHERE name=?", (user,)).fetchone()
+        is not None
+    )
+
+
+def post_news(db, category, title, body):
+    db.execute(
+        "INSERT INTO news(category,title,body) VALUES(?,?,?)",
+        (category, title, body),
     )

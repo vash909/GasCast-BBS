@@ -50,64 +50,56 @@ def landscape(cols, rows):
     ):
         put(int(cols * x), int(rows * y), star, BLUE)
 
-    # Traced mountain profiles, with a different hatch on each face.
-    def ridge(points, colour, shade, foreground=False):
-        peaks = [
-            (round(x * (cols - 1) / 100), round(y * (rows - 1) / 100))
-            for x, y in points
+    # Heights live on cell boundaries. Each summit has a slash on one side
+    # and a backslash on the other, sharing the same upper corner.
+    def ridge(summits, colour, shade, foreground=False):
+        peaks = []
+        for px, py in summits:
+            x, top = round(px * cols / 100), round(py * (rows - 1) / 100)
+            if x < 43:
+                top = max(5, top)  # Below the five-line wordmark.
+            peaks.append((x, top))
+        heights = [
+            min(top + abs(x - peak) for peak, top in peaks) for x in range(cols + 1)
         ]
-        previous = peaks[0][1]
-        for (x0, y0), (x1, y1) in pairwise(peaks):
-            for x in range(x0, x1 + 1):
-                y = round(y0 + (y1 - y0) * (x - x0) / max(1, x1 - x0))
-                edge = "/" if y < previous else "\\" if y > previous else "_"
-                put(x, y, edge, colour)
-                for depth in range(1, rows - y):
-                    pattern = "      .:    '   " if foreground else "     .:/    "
-                    char = pattern[(x + depth * (2 if y0 > y1 else -2)) % len(pattern)]
-                    put(x, y + depth, char, shade)
-                previous = y
+        pattern = "        .     '      " if foreground else "       .:        "
+        for x, (left, right) in enumerate(pairwise(heights)):
+            y = min(left, right) if left != right else left - 1
+            edge = "/" if right < left else "\\" if right > left else "_"
+            put(x, y, edge, colour)
+            for depth in range(1, rows - y):
+                index = x + depth * (2 if left > right else -2)
+                put(x, y + depth, pattern[index % len(pattern)], shade)
+        return heights
 
     ridge(
         [
-            (0, 62),
-            (6, 48),
-            (10, 56),
-            (16, 37),
-            (21, 55),
-            (24, 49),
-            (30, 62),
-            (36, 50),
-            (42, 60),
-            (50, 38),
-            (53, 44),
-            (57, 33),
-            (63, 52),
-            (67, 49),
-            (75, 64),
-            (84, 47),
-            (89, 57),
-            (93, 48),
-            (100, 61),
+            (0, 60),
+            (9, 47),
+            (18, 38),
+            (26, 49),
+            (37, 46),
+            (48, 41),
+            (56, 32),
+            (65, 46),
+            (75, 58),
+            (84, 46),
+            (95, 50),
+            (100, 58),
         ],
         BLUE,
         TEAL,
     )
-    ridge(
+    ground = ridge(
         [
-            (0, 77),
-            (8, 62),
-            (13, 69),
-            (21, 58),
-            (29, 74),
-            (37, 65),
-            (44, 75),
-            (54, 62),
-            (60, 70),
-            (69, 60),
-            (74, 72),
-            (81, 62),
-            (90, 72),
+            (0, 76),
+            (8, 63),
+            (21, 59),
+            (36, 66),
+            (54, 65),
+            (68, 61),
+            (81, 64),
+            (91, 73),
             (100, 60),
         ],
         TEAL,
@@ -130,6 +122,9 @@ def landscape(cols, rows):
         (0.99, 0.88),
     ):
         cx, base = int(cols * x), int((rows - 1) * y)
+        base = max(base, ground[cx] + 1)
+        if base >= rows:
+            continue
         if large:
             put(cx, base - 2, "^", TEAL)
             put(cx - 1, base - 1, "/^\\", TEAL)
@@ -162,9 +157,19 @@ def landscape(cols, rows):
         )
     )
     shack_x = mast_x - (len(shack[-1]) + cols // 9)
+    if rows - len(shack) < 5 and shack_x < 43:
+        shack_x = 43
+        if shack_x + len(shack[-1]) >= mast_x - 2:
+            shack = ()
     for i, line in enumerate(shack):
         y = rows - len(shack) + i
-        put(shack_x, y, line, ICE if i < len(shack) - 3 else TEAL)
+        face = line.lstrip()
+        put(
+            shack_x + len(line) - len(face),
+            y,
+            face,
+            ICE if i < len(shack) - 3 else TEAL,
+        )
         for window in ("[++]", "[+]", "[]"):
             start = line.find(window)
             while start >= 0:

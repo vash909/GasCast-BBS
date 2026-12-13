@@ -63,6 +63,14 @@ The account, mailbox, article and station database is
 `/var/lib/gascast/bbs.sqlite`. For a live backup use SQLite's backup API.
 For an offline backup stop the service and copy the entire data directory.
 
+## Bulletin access
+
+At the home prompt, type `/sysop` to open the unlisted bulletin desk.
+The original `sysop` account can grant publishing access to a registered
+nickname with `G`. Those operators can open the same desk and use `W` to
+write a bulletin. Choose an existing category or create one, finish the
+body with a line containing only a dot, then confirm publication.
+
 ## 44net forwarding
 
 Test the BBS from the LAN before changing the router. Record the current Telnet

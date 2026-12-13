@@ -15,7 +15,17 @@ from aprsfi import SOURCE, LookupUnavailable, StationDirectory, last_report, tim
 from artwork import AMBER, ICE, INK, LEAF, TEAL
 from propagation import BANDS, prediction
 from radio import CALL, STATION, Radio, utc
-from storage import DATA, NAME, create_user, database, deliver, digest, verify
+from storage import (
+    DATA,
+    NAME,
+    can_publish,
+    create_user,
+    database,
+    deliver,
+    digest,
+    post_news,
+    verify,
+)
 from terminal import Terminal, clean, menu_key
 
 LOG = logging.getLogger("gascast")
@@ -44,8 +54,8 @@ def uname_all():
     return subprocess.check_output(["uname", "-a"], text=True).rstrip("\n")
 
 
-async def compose(t):
-    t.write("Enter up to 20 lines. A dot on its own sends. /cancel discards.\n")
+async def compose(t, finish="sends"):
+    t.write(f"Enter up to 20 lines. A dot on its own {finish}. /cancel discards.\n")
     lines = []
     for _ in range(21):
         line = await t.ask("> ", 200)
@@ -144,6 +154,8 @@ class Board:
                     break
                 if choice == "1":
                     await self.mail(t, user)
+                elif choice == "/sysop" and can_publish(self.db, user):
+                    await self.sysop_menu(t, user)
                 elif choice == "2":
                     await self.news(t)
                 elif choice in ("3", "4"):
@@ -230,17 +242,92 @@ class Board:
                 t.write("Delivered.\n")
             await t.ask("Enter for inbox > ")
 
+    def news_categories(self, t):
+        categories = [
+            row[0]
+            for row in self.db.execute(
+                "SELECT DISTINCT category FROM news ORDER BY category"
+            )
+        ]
+        for number, name in enumerate(categories, 1):
+            t.write(menu_key(number, clean(name)) + "\n")
+        return categories
+
+    async def sysop_menu(self, t, user):
+        while can_publish(self.db, user):
+            t.page("News")
+            t.rule("SYSOP DESK")
+            t.write(menu_key("W", "Write bulletin") + "\n")
+            if user == "sysop":
+                t.write(menu_key("G", "Grant bulletin access") + "\n")
+            t.write(menu_key("B", "Back to home") + "\n")
+            choice = (await t.ask("Sysop desk > ")).strip().lower()
+            if choice == "b":
+                return
+            if choice == "w":
+                await self.write_bulletin(t)
+            elif choice == "g" and user == "sysop":
+                await self.grant_bulletin_access(t)
+            else:
+                continue
+            await t.ask("Enter for sysop desk > ")
+
+    async def write_bulletin(self, t):
+        t.page("News")
+        categories = self.news_categories(t)
+        choice = (await t.ask("Category number / [N] New / Enter to cancel > ")).strip()
+        if choice.lower() == "n":
+            category = (
+                await t.ask("New category name / Enter to cancel > ", 40)
+            ).strip()
+            if not category:
+                return
+            category = next(
+                (c for c in categories if c.lower() == category.lower()), category
+            )
+        elif choice.isdigit() and 1 <= int(choice) <= len(categories):
+            category = categories[int(choice) - 1]
+        else:
+            return
+        title = (await t.ask("Title / Enter to cancel > ", 60)).strip()
+        if not title:
+            return
+        body = await compose(t, "ends the draft")
+        if not body:
+            return
+        t.rule("BULLETIN PREVIEW")
+        t.paragraph(f"{category} / {title}\n\n{body}")
+        if (await t.ask("Publish this bulletin? [y/N] > ")).strip().lower() == "y":
+            post_news(self.db, category, title, body)
+            t.write("Bulletin published.\n")
+        else:
+            t.write("Draft discarded.\n")
+
+    async def grant_bulletin_access(self, t):
+        nick = (
+            (await t.ask("Registered nickname / Enter to cancel > ", 16))
+            .strip()
+            .lower()
+        )
+        if not nick:
+            return
+        if not self.db.execute("SELECT 1 FROM users WHERE name=?", (nick,)).fetchone():
+            t.write("No such account.\n")
+        elif can_publish(self.db, nick):
+            t.write("This account can already publish.\n")
+        elif (
+            await t.ask(f"Allow {nick} to publish bulletins? [y/N] > ")
+        ).strip().lower() == "y":
+            self.db.execute(
+                "INSERT OR IGNORE INTO bulletin_sysops(name) SELECT name FROM users WHERE name=?",
+                (nick,),
+            )
+            t.write(f"Bulletin access granted to {nick}.\n")
+
     async def news(self, t):
         while True:
             t.page("News")
-            cats = [
-                r[0]
-                for r in self.db.execute(
-                    "SELECT DISTINCT category FROM news ORDER BY category"
-                )
-            ]
-            for i, cat in enumerate(cats, 1):
-                t.write(menu_key(i, clean(cat)) + "\n")
+            cats = self.news_categories(t)
             c = await t.ask("Category number / [B] Back > ")
             if not c.isdigit() or not 1 <= int(c) <= len(cats):
                 return
@@ -504,7 +591,4 @@ if __name__ == "__main__":
     elif args.action == "add-user":
         create_user(db, args.username.lower(), getpass.getpass())
     elif args.action == "post":
-        db.execute(
-            "INSERT INTO news(category,title,body) VALUES(?,?,?)",
-            (args.category, args.title, args.file.read_text()),
-        )
+        post_news(db, args.category, args.title, args.file.read_text())

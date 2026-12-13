@@ -2,7 +2,8 @@ import asyncio
 import unittest
 
 from artwork import SCENES
-from terminal import SGR, Terminal, width
+from landscape import landscape
+from terminal import SGR, Terminal, painted, width
 
 
 class Capture(bytearray):
@@ -77,6 +78,23 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                             self.assertTrue(
                                 any(f"[{command}]" in line for line in lines)
                             )
+
+    def test_envelope_seal_and_folds_share_an_axis(self):
+        rows = [SGR.sub("", row) for row in painted(SCENES["Mail"][0])]
+        start = rows[0].index(".---")
+        mirror = str.maketrans("()/\\", ")(\\/")
+        for row in rows:
+            envelope = row[start:]
+            self.assertEqual(envelope, envelope[::-1].translate(mirror))
+            self.assertEqual(len(envelope), len(rows[0]) - start)
+
+    def test_home_summit_meets_at_a_single_corner(self):
+        for cols, rows in ((79, 12), (99, 16), (119, 24), (132, 24)):
+            drawing = [SGR.sub("", line) for line in landscape(cols, rows)]
+            x, y = round(cols * 0.56), round((rows - 1) * 0.32)
+            self.assertEqual(drawing[y][x - 1 : x + 1], "/\\")
+            self.assertEqual(drawing[y + 1][x - 2], "/")
+            self.assertEqual(drawing[y + 1][x + 1], "\\")
 
     def test_tower_axis_and_panel_divider_at_maximum_width(self):
         for columns in (132, 133, 192, 255):
