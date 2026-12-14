@@ -204,6 +204,7 @@ class Terminal:
         board = choices(("1", "Mail"), ("2", "News"))
         dx = choices(("3", "DX Cluster"), ("4", "RBN spots" if left >= 31 else "RBN"))
         hf = choices(("5", "HF / VOACAP"), ("6", "APRS"))
+        members = menu_key("7", "Members")
         logout = menu_key("Q", "Log off")
 
         def group(title, entries):
@@ -239,7 +240,7 @@ class Terminal:
         if paired:
             menu = [
                 tab("MAIN MENU", left),
-                *group("Local board", [board]),
+                *group("Local board", [board, members]),
                 *group("Radio desk", [dx, hf]),
                 logout,
             ]
@@ -266,10 +267,13 @@ class Terminal:
             border = TEAL + "+" + "-" * (left + 2) + "+" + "-" * (right + 2) + "+" + INK
             body.append(border)
         else:
-            if width(board) + 2 + width(logout) <= span:
-                menu = [board + "  " + logout, dx, hf]
+            if (
+                width(board) + width(members) + 2 <= span
+                and width(hf) + width(logout) + 2 <= span
+            ):
+                menu = [board + "  " + members, dx, hf + "  " + logout]
             else:
-                menu = [board, dx, hf, logout]
+                menu = [board, dx, hf, members + "  " + logout]
             body = [tab("MAIN MENU", left), *menu, tab("STATION", right), *station]
 
         self.write(INK + "\x1b[2J\x1b[H")

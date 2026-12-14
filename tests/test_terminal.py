@@ -74,7 +74,7 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                     self.assertLess(len(lines), rows)
                     if title == "GasCast BBS":
                         self.assertTrue(any("XZ Group" in line for line in lines))
-                        for command in "123456Q":
+                        for command in "1234567Q":
                             self.assertTrue(
                                 any(f"[{command}]" in line for line in lines)
                             )

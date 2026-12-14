@@ -164,6 +164,11 @@ class Board:
                     await self.forecast(t)
                 elif choice == "6":
                     await self.aprs(t, user)
+                elif choice == "7":
+                    dest = await self.members(t)
+                    if dest:
+                        await self.write_mail(t, user, dest)
+                        await t.ask("Enter for home > ")
             t.write("73 from GasCast.\x1b[0m\n")
             await w.drain()
         except (
@@ -177,6 +182,48 @@ class Board:
         finally:
             self.sessions -= 1
             w.close()
+
+    async def members(self, t):
+        offset = 0
+        size = min(12, max(1, t.rows - 11))
+        while True:
+            t.page("Members")
+            names = [
+                row[0]
+                for row in self.db.execute(
+                    "SELECT name FROM users ORDER BY name LIMIT ? OFFSET ?",
+                    (size + 1, offset),
+                )
+            ]
+            t.rule("REGISTERED NICKNAMES", f"PAGE {offset // size + 1}")
+            visible = names[:size]
+            for number, name in enumerate(visible, offset + 1):
+                t.write(menu_key(number, name) + "\n")
+            options = []
+            if len(names) > size:
+                options.append("[N] Next")
+            if offset:
+                options.append("[P] Previous")
+            options.append("[B] Back")
+            t.paragraph(" / ".join(options))
+            choice = (await t.ask("Number to write / command > ")).strip().lower()
+            if choice == "b":
+                return None
+            if choice == "n" and len(names) > size:
+                offset += size
+            elif choice == "p" and offset:
+                offset -= size
+            elif choice.isdigit() and offset < int(choice) <= offset + len(visible):
+                return visible[int(choice) - offset - 1]
+
+    async def write_mail(self, t, user, dest, subject=None):
+        t.write(f"To: {ICE}{dest}{INK}\n")
+        if subject is None:
+            subject = (await t.ask("Subject > ", 60)).strip() or "(no subject)"
+        body = await compose(t)
+        if body:
+            deliver(self.db, dest, user, subject, body)
+            t.write("Delivered.\n")
 
     async def mail(self, t, user):
         offset = 0
@@ -214,14 +261,19 @@ class Board:
                 )
                 continue
             if cmd == "w":
+                t.write("Press Enter for the member directory.\n")
                 dest = (await t.ask("To username > ")).strip().lower()
+                if not dest:
+                    dest = await self.members(t)
+                    if dest is None:
+                        continue
                 if not self.db.execute(
                     "SELECT 1 FROM users WHERE name=?", (dest,)
                 ).fetchone():
                     t.write("User not found.\n")
                     await t.ask("Enter to continue > ")
                     continue
-                subject = (await t.ask("Subject > ", 60)).strip() or "(no subject)"
+                subject = None
             else:
                 row = next((row for row in rows if str(row["id"]) == cmd), None)
                 if not row:
@@ -236,10 +288,7 @@ class Board:
                     await self.aprs_send(t, user, dest[5:])
                     continue
                 subject = ("Re: " + row["subject"].removeprefix("Re: "))[:60]
-            body = await compose(t)
-            if body:
-                deliver(self.db, dest, user, subject, body)
-                t.write("Delivered.\n")
+            await self.write_mail(t, user, dest, subject)
             await t.ask("Enter for inbox > ")
 
     def news_categories(self, t):

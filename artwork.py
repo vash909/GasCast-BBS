@@ -29,6 +29,22 @@ LOGO = r"""
 """
 # Each pair is a complete instrument or scene and its wide-screen companion.
 SCENES = {
+    "Members": (
+        r"""
+{t}   .------.______
+{t} .-{i} A - Z {t}      '-----------.
+{t} | {w}GASCAST OPERATOR CALLBOOK {t}|
+{t} | {i}------------------------- {t}|
+{t} '---------------------------'
+""",
+        r"""
+{t}.-----------------.
+{t}| {a}QSL {t}| {w}-- .- ..  {t}|
+{t}|-----+-----------|
+{t}| {i}TO  {t}| {w}________  {t}|
+{t}'-----------------'
+""",
+    ),
     "Mail": (
         r"""
 {t}  _______________________     {w}.------------.
