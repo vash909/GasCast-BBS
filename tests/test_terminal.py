@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from artwork import SCENES
+from artwork import INK, RECEIVER, SCENES, SIGN_NAMES, lettering, render_cells
 from landscape import landscape
 from terminal import SGR, Terminal, painted, width
 
@@ -78,6 +78,34 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                             self.assertTrue(
                                 any(f"[{command}]" in line for line in lines)
                             )
+
+    def test_filled_art_keeps_its_width_and_resets_the_background(self):
+        self.assertEqual(SCENES.keys(), SIGN_NAMES.keys())
+        self.assertEqual(len({width(row) for row in painted(RECEIVER)}), 1)
+        for title, name in SIGN_NAMES.items():
+            with self.subTest(title=title):
+                sign = [render_cells(row) for row in lettering(name)]
+                self.assertEqual(len({width(row) for row in sign}), 1)
+                for drawing in (sign, *map(painted, SCENES[title])):
+                    self.assertRegex("".join(drawing), r"\x1b\[\d+;4[1-7]m")
+                    for line in drawing:
+                        self.assertRegex(SGR.sub("", line), r"^[ -~]*$")
+                writer = Capture()
+                term = Terminal(None, writer)
+                term.columns, term.rows = 120, 40
+                term.page(title)
+                for line in writer.decode().splitlines():
+                    if line:
+                        self.assertTrue(line.endswith(INK))
+
+    def test_paired_antenna_centres_stay_on_axis(self):
+        for name in ("DX Cluster", "Sked Board", "APRS"):
+            lines = [SGR.sub("", row) for row in painted(SCENES[name][0])]
+            axis = lines[0].rindex("|")
+            for line in lines[1:-1]:
+                self.assertIn(line[axis], "+|X", (name, line))
+            if name == "DX Cluster":
+                self.assertEqual(lines[-1][axis], "X")
 
     def test_envelope_seal_and_folds_share_an_axis(self):
         rows = [SGR.sub("", row) for row in painted(SCENES["Mail"][0])]

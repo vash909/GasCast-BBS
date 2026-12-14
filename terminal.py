@@ -5,14 +5,23 @@ from collections import deque
 
 from artwork import (
     AMBER,
+    BLUE,
+    DIAL,
+    GOLD,
     ICE,
     INK,
+    LABEL,
     LEAF,
     LOGO,
+    NAVY,
+    OCEAN,
     PALETTE,
+    RECEIVER,
     SCENES,
+    SIGN_NAMES,
     TEAL,
-    WHITE,
+    lettering,
+    render_cells,
 )
 from landscape import landscape
 
@@ -34,7 +43,35 @@ def width(text):
 
 
 def menu_key(letter, label):
-    return f"{TEAL}[{AMBER}{letter}{TEAL}]{INK} {label}"
+    return f"{DIAL}[{letter}]{INK} {label}"
+
+
+def ribbon(label, size, end="", primary=False):
+    """Keep title and status on a single line, including on compact clients."""
+    title = f" {label} "
+    suffix = f" {end} " if end else ""
+    if len(title) + len(suffix) > size:
+        suffix = ""
+    space = max(0, size - len(title) - len(suffix))
+    trim = min(3, space // 2)
+    return (
+        (LABEL if primary else OCEAN)
+        + title[:size]
+        + (OCEAN if primary else NAVY)
+        + "/" * trim
+        + NAVY
+        + " " * (space - 2 * trim)
+        + OCEAN
+        + "/" * trim
+        + (GOLD if primary else DIAL)
+        + suffix
+        + INK
+    )
+
+
+def rail(size):
+    cap = min(5, size // 2)
+    return OCEAN + "/" * cap + BLUE + "-" * (size - 2 * cap) + OCEAN + "/" * cap + INK
 
 
 HOME_SECTIONS = (
@@ -80,24 +117,25 @@ def panel_lines(title, rows, size):
             for row in [title, *rows]
             for part in textwrap.wrap(SGR.sub("", row), max(1, size))
         ]
-    heading = ".-[ " + title[: max(0, size - 7)] + " ]"
-    lines = [TEAL + heading + "-" * (size - len(heading) - 1) + "." + INK]
+    lines = [ribbon(title, size)]
     for row in rows:
         parts = (
             [row] if width(row) <= inside else textwrap.wrap(SGR.sub("", row), inside)
         )
         for part in parts:
             lines.append(
-                TEAL
-                + "| "
+                NAVY
+                + "|"
                 + INK
+                + " "
                 + part
                 + " " * (inside - width(part))
-                + TEAL
-                + " |"
+                + " "
+                + NAVY
+                + "|"
                 + INK
             )
-    return [*lines, TEAL + "'" + "-" * (size - 2) + "'" + INK]
+    return [*lines, BLUE + "'" + "-" * (size - 2) + "'" + INK]
 
 
 class Terminal:
@@ -181,31 +219,26 @@ class Terminal:
             pass
 
     def rule(self, label="", end=""):
-        gap = self.span - len(label) - len(end) - 6
-        if gap < 1:
-            self.write(ICE + label[: self.span] + INK + "\n")
-        else:
-            self.write(
-                TEAL
-                + "+ "
-                + ICE
-                + label
-                + TEAL
-                + " "
-                + "-" * gap
-                + " "
-                + WHITE
-                + end
-                + TEAL
-                + " +"
-                + INK
-                + "\n"
-            )
+        self.write(ribbon(label, self.span, end) + "\n")
+
+    def masthead(self, title):
+        self.page_lines = 0
+        self.write(INK + "\x1b[2J\x1b[H")
+        self.write(ribbon(title, self.span, "IU1BOT-4", primary=True) + "\n")
 
     def panel(self, title, rows=(), commands=()):
         """Pack shortcut labels together or break between commands as space permits."""
         content = [*rows, *command_rows(commands, self.span - 4)]
         self.write("\n".join(panel_lines(title, content, self.span)) + "\n")
+
+    def shortcuts(self, commands):
+        for line in command_rows(commands, self.span):
+            self.write(line + "\n")
+
+    def meter(self, count, size, colour):
+        """A fixed-width segmented meter with a dark track."""
+        filled = min(size, max(0, count))
+        self.write(colour + "|" * filled + NAVY + "." * (size - filled) + INK + "\n")
 
     def table_row(self, columns, values=None):
         parts = []
@@ -216,10 +249,15 @@ class Terminal:
             cells = min(size, available)
             value = name if values is None else values[name]
             parts.append(
-                (TEAL if values is None else colour) + value[:cells].ljust(cells)
+                (LABEL if values is None else colour) + value[:cells].ljust(cells)
             )
             available -= cells + 1
-        self.write(" ".join(parts).rstrip() + INK + "\n")
+        line = " ".join(parts)
+        if values is None:
+            line += " " * (self.span - width(line))
+        else:
+            line = line.rstrip()
+        self.write(line + INK + "\n")
 
     def picture(self, panels):
         """Center a group of illustrations, aligning each panel on its midline."""
@@ -235,14 +273,12 @@ class Terminal:
             for lines, size in zip(panels, sizes):
                 i = y - (height - len(lines)) // 2
                 line = lines[i] if 0 <= i < len(lines) else ""
-                cells.append(line + " " * (size - width(line)))
+                cells.append(line + INK + " " * (size - width(line)))
             self.write(" " * pad + (" " * gap).join(cells).rstrip() + INK + "\n")
 
     def page(self, title):
-        self.page_lines = 0
-        self.write(INK + "\x1b[2J\x1b[H")
         home = title == "GasCast BBS"
-        self.rule("GASCAST  /  AMATEUR RADIO" if home else title.upper(), "IU1BOT-4")
+        self.masthead("GASCAST  /  AMATEUR RADIO" if home else title.upper())
         if self.rows < 18 or self.span < 52:
             return
         if home:
@@ -254,15 +290,22 @@ class Terminal:
                 self.picture([painted(LOGO)])
         else:
             main, detail = (painted(art) for art in SCENES[title])
+            sign = [render_cells(row) for row in lettering(SIGN_NAMES[title])]
             panels = [main]
-            if self.span >= max(map(width, main)) + max(map(width, detail)) + 6:
+            remaining = self.span - max(map(width, main))
+            if remaining >= width(sign[0]) + 3:
+                panels.insert(0, sign)
+                remaining -= width(sign[0]) + 3
+            if remaining >= max(map(width, detail)) + 3:
                 panels.append(detail)
-            if self.rows >= 32:
+            # Keep the original spot count and room for a cached-weather notice.
+            dense = title in ("DX Cluster", "Reverse Beacon Network", "Space Weather")
+            if self.rows >= 32 or (self.rows >= 24 and not dense):
                 self.write("\n")
             self.picture(panels)
         if self.rows >= 32:
             self.write("\n")
-        self.write(TEAL + "-" * self.span + INK + "\n")
+        self.write(rail(self.span) + "\n")
 
     def home(self, info):
         span = self.span
@@ -271,15 +314,8 @@ class Terminal:
         right = span - left - 7 if paired else left
 
         def tab(label, size):
-            return (
-                TEAL
-                + "[ "
-                + ICE
-                + label
-                + TEAL
-                + " ]"
-                + "-" * max(0, size - len(label) - 4)
-                + INK
+            return ribbon(
+                f"[ {label} ]", size, primary=label in ("MAIN MENU", "STATION")
             )
 
         station = []
@@ -304,13 +340,20 @@ class Terminal:
         if paired:
             menu = [tab("MAIN MENU", left)]
             for title, commands in HOME_SECTIONS:
-                rows = command_rows(commands, left - 4, (left - 4) // 2)
+                menu_width = left if self.rows < 29 else left - 4
+                rows = command_rows(commands, menu_width, menu_width // 2)
                 if self.rows < 29:
                     menu.extend([tab(title, left), *rows])
                 else:
                     menu.extend(panel_lines(title, rows, left))
             menu.append(menu_key("Q", "Log off"))
             station.insert(0, tab("STATION", right))
+            receiver = painted(RECEIVER)
+            space = len(menu) - len(station)
+            pad = (right - max(map(width, receiver))) // 2
+            if space >= len(receiver) and pad >= 0:
+                station.extend([""] * (space - len(receiver)))
+                station.extend(" " * pad + line + INK for line in receiver)
             body = []
             for n in range(max(len(menu), len(station))):
                 a = menu[n] if n < len(menu) else ""
@@ -337,8 +380,7 @@ class Terminal:
             menu = command_rows([*commands, ("Q", "Log off")], span)
             body = [tab("MAIN MENU", left), *menu, tab("STATION", right), *station]
 
-        self.write(INK + "\x1b[2J\x1b[H")
-        self.rule("GASCAST  /  AMATEUR RADIO", "IU1BOT-4")
+        self.masthead("GASCAST  /  AMATEUR RADIO")
         height = min(24, self.rows - len(body) - 3)
         if height >= 7 and span >= 64:
             self.write("\n".join(landscape(span, height)) + "\n")
@@ -350,7 +392,11 @@ class Terminal:
             self.write(textwrap.fill(clean(line), min(self.span, 104)) + "\n")
 
     async def ask(self, prompt, limit=100, secret=False):
-        self.write(LEAF + prompt + INK)
+        marker = ""
+        if prompt != "> " and width(prompt) + 4 < self.span:
+            marker = DIAL + ">>" + INK + " "
+        styled_prompt = marker + LEAF + prompt + INK
+        self.write(styled_prompt)
         await self.w.drain()
         buf = bytearray()
         overflow = False
@@ -369,7 +415,7 @@ class Terminal:
                         self.write("\n")
                     if overflow:
                         self.write("Input too long. Try again.\n")
-                        self.write(LEAF + prompt + INK)
+                        self.write(styled_prompt)
                         buf.clear()
                         overflow = False
                         continue

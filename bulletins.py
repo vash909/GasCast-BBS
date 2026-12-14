@@ -11,7 +11,7 @@ from http.client import HTTPException
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from artwork import AMBER, BLUE, COPPER, ICE, INK, LEAF, WHITE
+from artwork import AMBER, BLUE, COPPER, ICE, INK, LEAF, PALETTE, WHITE
 from terminal import clean
 
 WWV = "https://services.swpc.noaa.gov/text/wwv.txt"
@@ -125,20 +125,21 @@ async def space_weather(t, cache):
         if data and chart:
             t.rule("Planetary Kp", "8 x 3h | UTC")
             for stamp, value in data:
-                bar = (
-                    "-"
-                    if value is None
-                    else (AMBER if value >= 5 else ICE) + "#" * round(value * 2) + INK
-                )
                 number = "--" if value is None else f"{value:.2f}"
-                t.write(f"{stamp:%m-%d %H}Z  {number:>4} |{bar}\n")
+                t.write(f"{stamp:%m-%d %H}Z  {number:>4} |")
+                if value is None:
+                    t.write("-\n")
+                else:
+                    t.meter(
+                        round(value * 2), 18, PALETTE["hot" if value >= 5 else "sky"]
+                    )
         elif data:
             issued, paragraphs = data
             t.rule("WWV bulletin")
             t.paragraph("Issued " + issued)
             for paragraph in paragraphs:
                 t.paragraph(paragraph)
-        t.paragraph("[W] WWV bulletin   [K] Kp chart   [B] Back")
+        t.shortcuts([("W", "WWV bulletin"), ("K", "Kp chart"), ("B", "Back")])
         cmd = (await t.ask("Space weather > ")).strip().lower()
         if cmd == "b":
             return
@@ -232,7 +233,7 @@ async def cve_board(t, cache):
             t.write(
                 f"[{i:2}] {ident:<20} {LEVEL_INK.get(level, INK)}{level:<8}{INK}  {score.split(' / ')[-1] if level != 'UNRATED' else '--'}\n"
             )
-        t.paragraph("[N] Next   [P] Previous   [L] Last   [B] Back")
+        t.shortcuts([("N", "Next"), ("P", "Previous"), ("L", "Last"), ("B", "Back")])
         cmd = (await t.ask("Advisory number / command > ")).lower().strip()
         if cmd == "b":
             return

@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from aprsfi import SOURCE, LookupUnavailable, StationDirectory, last_report, timestamp
-from artwork import AMBER, ICE, INK, LEAF, TEAL
+from artwork import AMBER, ICE, INK, LABEL, PALETTE
 from bulletins import FeedCache, cve_board, space_weather
 from dxspots import BANDS_KHZ, MODE_NAMES, SpotFilters, band_label, mode_label
 from propagation import BANDS, prediction
@@ -208,11 +208,11 @@ class Board:
                 t.write(menu_key(number, name) + "\n")
             options = []
             if len(names) > size:
-                options.append("[N] Next")
+                options.append(("N", "Next"))
             if offset:
-                options.append("[P] Previous")
-            options.append("[B] Back")
-            t.paragraph(" / ".join(options))
+                options.append(("P", "Previous"))
+            options.append(("B", "Back"))
+            t.shortcuts(options)
             choice = (await t.ask("Number to write / command > ")).strip().lower()
             if choice == "b":
                 return None
@@ -241,12 +241,8 @@ class Board:
                 (user, offset),
             ).fetchall()
             if rows:
-                t.write(
-                    TEAL
-                    + "  ID  RECEIVED (UTC)     FROM              SUBJECT"
-                    + INK
-                    + "\n"
-                )
+                header = "  ID  RECEIVED (UTC)     FROM              SUBJECT"
+                t.write(LABEL + header[: t.span].ljust(t.span) + INK + "\n")
             for row in rows:
                 t.write(
                     f"{AMBER}{row['id']:4}{INK}  {row['created'][:16]}Z  {ICE}{row['sender']:<16}{INK}  {row['subject'][: max(8, t.span - 43)]}\n"
@@ -572,19 +568,16 @@ class Board:
                 end = int(await t.ask("Last UTC hour (0..23) > ", 2))
                 if not (0 <= start <= 23 and 0 <= end <= 23):
                     raise ValueError
-                t.write(f"{band} m / {BANDS[int(band)]} MHz    Circuit reliability\n")
+                t.rule(f"{band} m / {BANDS[int(band)]} MHz", "Circuit reliability")
                 for step in range((end - start) % 24 + 1):
                     hour = (start + step) % 24
                     value = forecast[hour][int(band)]
-                    t.write(
-                        f"{hour:02d}:00Z   "
-                        + (
-                            "unavailable"
-                            if value is None
-                            else f"{value:3}% " + LEAF + "#" * (value // 5) + INK
-                        )
-                        + "\n"
-                    )
+                    t.write(f"{hour:02d}:00Z   ")
+                    if value is None:
+                        t.write("unavailable\n")
+                    else:
+                        t.write(f"{value:3}% ")
+                        t.meter(value // 5, 20, PALETTE["signal"])
         except (ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
             LOG.info("Forecast ended: %s", type(exc).__name__)
             t.write(

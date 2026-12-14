@@ -91,7 +91,7 @@ async def sked_board(t, db, user, write_mail):
             )
         if not rows:
             t.paragraph("No skeds scheduled. Post one to arrange a contact.")
-        t.paragraph("[W] Post   [N] Next   [P] Previous   [B] Back")
+        t.shortcuts([("W", "Post"), ("N", "Next"), ("P", "Previous"), ("B", "Back")])
         cmd = (await t.ask("Sked number / command > ")).strip().lower()
         if cmd == "b":
             return

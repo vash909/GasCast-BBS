@@ -1,14 +1,28 @@
 """Original ANSI line art for black-background, monospaced terminals."""
 
-# The eight normal colours plus their bright variants work on classic clients.
+
+# Set both colours on every pen change. This lets adjacent areas share a
+# boundary without leaking their background into the rest of the line.
+def pen(fg, bg=40):
+    return f"\x1b[{fg};{bg}m"
+
+
 INK = "\x1b[0;37;40m"
-ICE = "\x1b[96m"
-TEAL = "\x1b[36m"
-AMBER = "\x1b[93m"
-COPPER = "\x1b[33m"
-BLUE = "\x1b[94m"
-WHITE = "\x1b[97m"
-LEAF = "\x1b[92m"
+ICE = pen(96)
+TEAL = pen(36)
+AMBER = pen(93)
+COPPER = pen(33)
+BLUE = pen(94)
+WHITE = pen(97)
+LEAF = pen(92)
+
+OCEAN = pen(96, 44)
+NAVY = pen(94, 44)
+FROST = pen(97, 46)
+LABEL = pen(30, 46)
+GOLD = pen(30, 43)
+IVORY = pen(30, 47)
+DIAL = pen(93, 44)
 PALETTE = {
     "i": ICE,
     "t": TEAL,
@@ -17,196 +31,284 @@ PALETTE = {
     "b": BLUE,
     "w": WHITE,
     "g": LEAF,
+    "sea": OCEAN,
+    "shade": NAVY,
+    "sky": FROST,
+    "case": LABEL,
+    "gold": GOLD,
+    "paper": IVORY,
+    "dial": DIAL,
+    "hot": pen(93, 41),
+    "sun": pen(97, 43),
+    "lcd": pen(92, 44),
+    "signal": pen(97, 42),
+    "steel": pen(97, 44),
+    "red": pen(97, 41),
+    "cloud": pen(97, 47),
 }
 
-# Colour changes are embedded at the boundaries of objects, not individual cells.
-LOGO = r"""
-{w} ####  ###   ####  ####  ###   #### #####
-{i}##    ## ## ##    ##    ## ## ##      ##
-{i}## ## #####  ###  ##    #####  ###    ##
-{t}## ## ## ##    ## ##    ## ##    ##   ##
-{b} #### ## ## ####   #### ## ## ####    ##
+# Five-row sign lettering. The additional column on the right is a shadow.
+GLYPHS = {
+    "A": (" ### ", "## ##", "#####", "## ##", "## ##"),
+    "B": ("#### ", "## ##", "#### ", "## ##", "#### "),
+    "C": (" ####", "##   ", "##   ", "##   ", " ####"),
+    "D": ("#### ", "## ##", "## ##", "## ##", "#### "),
+    "E": ("#####", "##   ", "#### ", "##   ", "#####"),
+    "F": ("#####", "##   ", "#### ", "##   ", "##   "),
+    "G": (" ####", "##   ", "## ##", "## ##", " ####"),
+    "H": ("## ##", "## ##", "#####", "## ##", "## ##"),
+    "I": ("###", " # ", " # ", " # ", "###"),
+    "K": ("## ##", "#### ", "###  ", "#### ", "## ##"),
+    "L": ("##   ", "##   ", "##   ", "##   ", "#####"),
+    "M": ("## ##", "#####", "# # #", "#   #", "#   #"),
+    "N": ("#  ##", "## ##", "#####", "## ##", "##  #"),
+    "P": ("#### ", "## ##", "#### ", "##   ", "##   "),
+    "R": ("#### ", "## ##", "#### ", "## ##", "## ##"),
+    "S": (" ####", "##   ", " ### ", "   ##", "#### "),
+    "T": ("#####", " ### ", "  #  ", "  #  ", "  #  "),
+    "U": ("## ##", "## ##", "## ##", "## ##", " ### "),
+    "V": ("## ##", "## ##", "## ##", " # # ", "  #  "),
+    "W": ("#   #", "# # #", "# # #", "#####", " # # "),
+    "X": ("## ##", " # # ", "  #  ", " # # ", "## ##"),
+}
+
+SIGN_NAMES = {
+    "Mail": "MAIL",
+    "Members": "CREW",
+    "News": "NEWS",
+    "Sked Board": "SKED",
+    "Space Weather": "SUN",
+    "CVE Board": "CVE",
+    "DX Cluster": "DX",
+    "Reverse Beacon Network": "RBN",
+    "HF Propagation": "HF",
+    "APRS": "APRS",
+}
+
+
+def lettering(name):
+    """Render a chromed sign with ASCII highlights and a one-cell extrusion."""
+    glyphs = [GLYPHS[ch] for ch in name]
+    rows = [" ".join(parts) for parts in zip(*glyphs)]
+    tones = (pen(97, 47), pen(97, 46), pen(96, 46), pen(96, 44), pen(94, 44))
+    result = []
+    for y, row in enumerate(rows):
+        line = []
+        for x, ch in enumerate(row + " "):
+            if ch == "#":
+                line.append(("~  =#"[y], tones[y]))
+            elif x and row[x - 1] == "#":
+                line.append((":" if y < 3 else ".", BLUE))
+            else:
+                line.append((" ", INK))
+        result.append(line)
+    return result
+
+
+def render_cells(cells):
+    line = []
+    active = None
+    for char, colour in cells:
+        if active != colour:
+            line.append(colour)
+            active = colour
+        line.append(char)
+    return "".join(line) + INK
+
+
+LOGO = "\n".join(render_cells(row) for row in lettering("GASCAST"))
+
+
+# A small front panel occupies the free space under station details.
+RECEIVER = r"""
+{sky}.----------------------------------------------.
+{case}| {gold}VFO A{case}  {lcd} 14.074 MHz  {case}   {steel} .---. {case}    {sea}|||||||||{case}  |
+{case}| {dial}S 1 3 5 7 9 +20 +40{case}    {steel}(  o  ){case}    {sea}|||||||||{case}  |
+{sea}| {signal}========{sun}===={hot}=={shade}......{sea}    {steel}'---'{sea}     {dial}o  o  o  {sea}  |
+{shade}'----------------------------------------------'
 """
+
+
 # Each pair is a complete instrument or scene and its wide-screen companion.
 SCENES = {
     "Space Weather": (
         r"""
-     {o}\   |   /       {b}.  :  .           {t}.-.
-   {a}.-'~~~~~~~'-.      {t}. + .         {t}.-'   '-.
-  {o}.' {a}.:::.   o {o}'.      {b}:  .      {t}.-'   {b}.-.   {t}'-.
- {a}/ {o}o   .-^-._ :: {a}\  {i}---> --->    {t}/    {b}/ {g}# {b}\    {t}\
-{a}( {o}:: / {w}* {o}\  ~. o {a})  {i}---> --->    {t}(    {b}| {g}o {b}|    {t})
- {a}\ {o}.: ~.__/  ::. {a}/     {b}.  :      {t}\    {b}\ {g}# {b}/    {t}/
-  {o}'.  {a}::.  o   {o}.'     {t}' + '      {t}'-.   {b}'-'   {t}.-'
-    {a}'-._____,-'      {b}'  :  '       {t}'-._____.-'
-     {o}/   |   \      {i}SOLAR WIND    {t}MAGNETOSPHERE
+{a}     \   |   /        {b}.   *    .        {t}.-.
+{a}   .{sun}--~~~~~~~--{a}.        {i}.  +  .      {t}.-'   '-.
+  {a}/{sun}  :  o  ::.  {a}\   {o}.   :   .     {t}.-'   {i}.-.   {t}'-.
+ {a}/{gold} o   .-^-._ :: {a}\    {a}---> --->   {t}/    {sea}/ {signal}# {sea}\{t}    \
+{a}({gold}::. / {hot}*{gold}  \  ~.   {a})  {sun} > {a} > {sun} > {t}    (    {sea}|{signal} o {sea}|{t}    )
+ {o}\{hot} .: ~.__/  ::. {o}/    {a}---> --->   {t}\    {sea}\ {signal}# {sea}/{t}    /
+  {o}\{hot}  ::.  o ..  {o}/   {o}'   :   '     {t}'-.   {i}'-'   {t}.-'
+   {o}'{red}--._____.--{o}'        {i}'  +  '      {t}'-.   .-'
+{o}     /   |   \       {i}SOLAR WIND         {t}'-'
 """,
         r"""
-{t}   .------------------------.
-{t}   | {a}WWV   {i}GEOPHYSICAL DESK {t}|
-{t}   |------------------------|
-{t}   | {b}. . . . . . . . . . .  {t}|
-{t}   | {g}___/\_    /\   _/\___  {t}|
-{t}   | {g}      \__/  \_/        {t}|
-{t}   | {w}UT   00   06   12   18 {t}|
-{t}   '------------------------'
+   {sky}.------------------------.
+   {case}| {gold}WWV   {case}GEOPHYSICAL DESK |
+   {sea}|------------------------|
+   {shade}| . . . . . . . . . . .  |
+   {lcd}| ___/\_    /\   _/\___  |
+   {lcd}|       \__/  \_/        |
+   {steel}| UT   00   06   12   18 |
+   {case}'------------------------'
 """,
     ),
     "Sked Board": (
         r"""
-{w}    |                 |
-{t}  --+--    {a}CQ SKED  {t}--+--
-{w}   /X\     {i}>>> <<<    {w}/X\
-{t}  /_X_\              /_X_\
-{b}~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    {a}|                 {a}|
+  {i}--+--    {gold}CQ SKED{i}  --+--
+   {steel}/X\{t}   {i}  >>> <<<   {steel}/X\
+  {sea}/_X_\{t}             {sea}/_X_\
+{shade}~~~~~{sea}~~~{shade}~~~{sea}~~~~~~~{shade}~~~{sea}~~~~~~
 """,
         r"""
-{t}.----{w}[]------[]{t}----.
-{t}| {i}UTC   FIELD  LOG {t}|
-{t}|------------------|
-{t}| {a}[] {w}____  ______  {t}|
-{t}'------------------'
+{sky}.----{paper}[]{sky}------{paper}[]{sky}----.
+{case}| {gold}UTC {case}  FIELD  LOG |
+{sea}|------------------|
+{paper}| {red}[]{paper} ____  ______  |
+{sky}'------------------'
 """,
     ),
     "CVE Board": (
         r"""
-{t} .-----------------------.
-{t} | {w}UNIX SECURITY BULLETIN{t}|
-{t} |-----------------------|
-{t} | {i}CVE  {w}####  -  #####   {t}|
-{t} '-----------------------'
+ {sky}.-----------------------.
+ {case}| UNIX SECURITY BULLETIN|
+ {sea}|-----------------------|
+ {steel}| {hot}CVE{steel}  ####  -  #####   |
+ {shade}'-----------------------'
 """,
         r"""
-{t}     .----------.
-{t}     |  {i}[ {a}! {i}]   {t}|
-{t}      \   {w}NVD  {t}/
-{t}       '-.__.-'
+     {sun}.----------.
+     {gold}|  {red}[ ! ]{gold}   |
+      {hot}\   NVD  /
+       {red}'-.__.-'
 """,
     ),
     "Members": (
         r"""
-{t}   .------.______
-{t} .-{i} A - Z {t}      '-----------.
-{t} | {w}GASCAST OPERATOR CALLBOOK {t}|
-{t} | {i}------------------------- {t}|
-{t} '---------------------------'
+   {sun}.------.{o}______
+ {gold}.- A - Z       {o}'------------.
+ {case}| GASCAST OPERATOR CALLBOOK |
+ {sea}| ------------------------- |
+ {shade}'---------------------------'
 """,
         r"""
-{t}.-----------------.
-{t}| {a}QSL {t}| {w}-- .- ..  {t}|
-{t}|-----+-----------|
-{t}| {i}TO  {t}| {w}________  {t}|
-{t}'-----------------'
+{sky}.-----------------.
+{paper}| {red}QSL {paper}| -- .- ..  |
+{paper}|-----+-----------|
+{paper}| {case}TO  {paper}| ________  |
+{case}'-----------------'
 """,
     ),
     "Mail": (
         r"""
-{t}  _______________________     {w}.------------.
-{i} /______________________/|    {w}|'-.      .-'|
-{t}| {a}R T T Y     {w}o  o  o   {t}||    {w}|   '-..-'   |
-{t}| {w}[:::::::::]   {i}.---.   {t}||    {w}|   .'{a}(){w}'.   |
-{t}| {i}[_][_][_][_] (  o  )  {t}||    {w}|.-'      '-.|
-{t}|______________'---'____|/    {w}'------------'
+  {i}_______________________     {sky}.------------.
+ {sky}/______________________/{sea}|{t}    {paper}|'-.{cloud}      {paper}.-'|
+{case}| {gold}R T T Y{case}     {hot}o{case}  {sun}o{case}  {signal}o{case}   |{sea}|{t}    {paper}|   '-..-'   |
+{case}| {lcd}[:::::::::]{case}   {steel}.---.{case}   |{sea}|{t}    {paper}|   .'{red}(){paper}'.   |
+{case}| {steel}[_][_][_][_]{case} {steel}(  o  ){case}  |{sea}|{t}    {paper}|.-'      '-.|
+{sea}|______________'---'____|/{t}    {case}'------------'
 """,
         r"""
-{o}    .----------------------------.
-{a}   / o o o o o o o o o o o o o  /
-{w}  /    oo   ooo    oo    o     /
-{t} / o o o o o o o o o o o o o  /
-{i}/____________________________/
+    {sun}.----------------------------.
+   {gold}/ o o o o o o o o o o o o o  /
+  {paper}/    oo   ooo    oo    o     /
+ {gold}/ o o o o o o o o o o o o o  /
+{o}/____________________________/
 """,
     ),
     "News": (
         r"""
-{w}.----------------------------------.
-{w}| {a}G A S C A S T    B U L L E T I N {w}|
-{w}| {t}================================ {w}|__.
-{w}| {i}+---------+  {w}--------  --------  {w}|  |
-{w}| {i}|  /\ /\  |  {w}------    --------  {w}|  |
-{w}| {i}+---------+  {w}--------  ------    {w}|  |
-{w}'----------------------------------'--'
+{sky}.----------------------------------.
+{case}| {gold}G A S C A S T    B U L L E T I N{case} |
+{paper}| ================================ |{t}__.
+{paper}| {steel}+---------+{paper}  --------  --------  |{sea}  |
+{paper}| {sea}|  /\ /\  |{paper}  ------    --------  |{sea}  |
+{paper}| {case}+---------+{paper}  --------  ------    |{sea}  |
+{case}'----------------------------------'{shade}--'
 """,
         r"""
-{t}   ______________________
-{i}  / ::::::  :::::::: :: /|
-{t} / :::::::  ::::::  :: / |
-{o}/_____________________/  |
-{t}|=====================| /
-{t}|_____________________|/
+   {i}______________________
+  {paper}/ ::::::  :::::::: :: /{sea}|
+ {paper}/ :::::::  ::::::  :: /{sea} |
+{paper}/_____________________/{sea}  |
+{case}|=====================|{sea} /
+{sea}|_____________________|/
 """,
     ),
     "DX Cluster": (
         r"""
-{t}  \  |  /          {o}. - - - - .         {t}  \  |  /
-{i}---\ | /---     {o}.-'           '-.      {i}---\ | /---
-{t}    \|/       {o}.'                 '.    {t}    \|/
-{w}    /X\         {b}_/\_          _/\_     {w}    /X\
-{w}   /_X_\     {t}__/    \___/\___/    \__  {w}   /_X_\
-{t}  /__X__\    {b}~ ~~~~ ~~~~~~ ~~~~ ~~~~   {t}  /__X__\
+{t}  \  {a}|{t}  /          {a}. - - - - .           {t}\  {a}|{t}  /
+{i}---\ | /---     {a}.-'           '-.      {i}---\ | /---
+    {i}\|/       {o}.'      {gold} CQ DX {o}      '.      {i}\|/
+    {steel}/X\{t}         {i}_/\_          _/\_         {steel}/X\
+   {sea}/_X_\{t}     {sea}__/    \___/\___/    \__{t}     {sea}/_X_\
+  {case}/__X__\{shade}    ~ ~~~~ ~~~~~~ ~~~~ ~~~~     {case}/__X__\
 """,
         r"""
-   {t}.-------.             {t}.-------.
-  {i}.'  .-.  '.   {a}--->    {i}.'  .-.  '.
- {t}(    ({w}+{t})    )         {t}(    ({w}+{t})    )
-  {i}'.  '-'  .'   {a}<---    {i}'.  '-'  .'
+   {i}.-------.             {i}.-------.
+  {sea}.'  .-.  '.{t}   {a}--->    {sea}.'  .-.  '.
+ {shade}(    {sky}({gold}+{sky}){shade}    ){t}         {shade}(    {sky}({gold}+{sky}){shade}    )
+  {sea}'.  '-'  .'{t}   {a}<---    {sea}'.  '-'  .'
    {t}'-------'             {t}'-------'
 """,
     ),
     "Reverse Beacon Network": (
         r"""
-{t}.---------------------------------------------.
-{t}| {i}CW |{g}   .    :    .    :    .    :    .  {t}| {a}o {t}|
-{t}| {i}   |{g}__|\__  _/\_ _|\___  /\_  ___|\__   {t}| {a}  {t}|
-{t}| {i}   |{g}      \/    V      \/   \/      \/  {t}| {a}o {t}|
-{t}|    +----+----+----+----+----+----+----+-+   {t}|
-{t}| {w}[_] [_] [_]     {i}(o) (o)     {w}|||||||||       {t}|
-{t}'---------------------------------------------'
+{sky}.---------------------------------------------.
+{case}| {gold}CW {case}|{shade}   .    :    .    :    .    :    .  {case}| {signal}o{case} |
+{case}|    |{lcd}__|\__  _/\_ _|\___  /\_  ___|\__   {case}|   |
+{case}|    |{lcd}      \/    V      \/   \/      \/  {case}| {hot}o{case} |
+{case}|    +----+----+----+----+----+----+----+-+   |
+{sea}| {steel}[_] [_] [_]{sea}     {dial}(o) (o){sea}     {shade}|||||||||{sea}       |
+{shade}'---------------------------------------------'
 """,
         r"""
-       {t}.-------------.
-    {w}.-'  ___________  '-.
-  {i}.'  .-'           '-.  '.
- {t}/   /                 \   \
-{t}| {i}[:::]               [:::] {t}|
- {t}\{i}[:::]               [:::]{t}/
-  {t}'---'               '---'
+       {sky}.-------------.
+    {paper}.-'  ___________  '-.
+  {sea}.'  .-'{t}           {sea}'-.  '.
+ {sea}/   /{t}                 {sea}\   \
+{t}| {case}[:::]{t}               {case}[:::]{t} |
+ {t}\{sea}[:::]{t}               {sea}[:::]{t}/
+  {b}'---'               {b}'---'
 """,
     ),
     "HF Propagation": (
         r"""
-{b}    . . . . . . . . . . . . . . . . . . . . .
-{a}     .---.         .---.         .---.
-{a}   .'     '.     .'     '.     .'     '.
-{w}  /|\       {a}'._.'         '._.'       {w}/|\
-{t} /_|_\_____.---~~----.___.---~~----._/_|_\
-{b} ~~~~ ~~~~~~ ~~~ ~~~~~~ ~~~~~ ~~ ~~~~~~ ~~
+    {shade}. . . . . . . . . . . . . . . . . . . .
+     {sun}.---.{t}         {sun}.---.{t}         {sun}.---.
+   {a}.'     '.     .'     '.     .'     '.
+  {steel}/|\{t}       {a}'._.'         '._.'       {steel}/|\
+ {case}/_|_\{sea}_____.---~~----.___.---~~----._{case}/_|_\
+ {shade}~~~~ ~~~~~~ ~~~ ~~~~~~ ~~~~~ ~~ ~~~~~~ ~~
 """,
         r"""
-      {t}.---------.
-   {i}.-'   / | \   '-.
-  {t}/----./--+--\.----\
- {i}|-----|---+---|-----|
-  {t}\----'\--+--/'----/
-   {i}'-.   \ | /   .-'
-      {t}'---------'
+      {sky}.---------.
+   {sea}.-'   / | \   '-.
+  {sea}/----./--+--\.----\
+ {steel}|-----|---{gold}+{steel}---|-----|
+  {sea}\----'\--+--/'----/
+   {shade}'-.   \ | /   .-'
+      {b}'---------'
 """,
     ),
     "APRS": (
         r"""
-{t}.---------.        {o}. . . .             {w}|
-{t}| {a}GPS FIX {t}|      {o}.'       '.         {w}--+--
-{t}| {g}+--*--+ {t}|     {a})))       (((         {w}/|\
-{t}| {g}| /   | {t}|        {w}|                  {w}/X\
-{t}| {g}+-'---+ {t}|        {w}|.------.         {w}/_X_\
-{t}| {w}o  o  o {t}|     {w}__/[]__[]__\__      {w}/__X__\
-{t}'---------'   {w}'--(o)----(o)--'     {t}[_______]
+{sky}.---------.{t}        {o}. . . .             {a}|
+{case}| {gold}GPS FIX{case} |{t}      {o}.'       '.         {i}--+--
+{case}| {lcd}+--*--+{case} |{t}     {a})))       (((         {i}/|\
+{case}| {lcd}| /   |{case} |{t}        {w}|                  {steel}/X\
+{case}| {lcd}+-'---+{case} |{t}        {w}|{sun}.------.{t}         {sea}/_X_\
+{sea}| {dial}o  o  o{sea} |{t}     {gold}__/{steel}[]__[]{gold}\__{t}        {sea}/__X__\
+{shade}'---------'{t}   {hot}'--{w}(o){hot}----{w}(o){hot}--'{t}     {case}[_______]
 """,
         r"""
-{b}.-----+-----+-----+-----.
-{b}|     :   {w}/\{b}:    {a}*{b}:     |
-{b}+.....:..{w}/  \_{b}..{o}/{b}.+.....+
-{b}| {g}o{o}---+-----+--'  {b}:     |
-{b}'-----+-----+-----+-----'
+{sky}.-----+-----+-----+-----.
+{sea}|     :   {steel}/\{sea}:    {hot}*{sea}:     |
+{sea}+.....:..{steel}/  \_{sea}..{dial}/{sea}.+.....+
+{sea}| {signal}o{dial}---+-----+--'  {sea}:     |
+{shade}'-----+-----+-----+-----'
 """,
     ),
 }

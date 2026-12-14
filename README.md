@@ -4,4 +4,4 @@ An amateur radio Telnet BBS running on an Acer Aspire 3000 with 32-bit Alpine Li
 
 **44net** · `telnet 44.30.181.181 23`
 
-![GasCast BBS home screen on the live Acer, captured in a 120-column ANSI terminal](docs/home.png)
+![GasCast BBS home screen in a 120-column ANSI terminal](docs/home.png)
