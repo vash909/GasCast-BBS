@@ -13,9 +13,11 @@ from pathlib import Path
 
 from aprsfi import SOURCE, LookupUnavailable, StationDirectory, last_report, timestamp
 from artwork import AMBER, ICE, INK, LEAF, TEAL
+from bulletins import FeedCache, cve_board, space_weather
 from dxspots import BANDS_KHZ, MODE_NAMES, SpotFilters, band_label, mode_label
 from propagation import BANDS, prediction
 from radio import CALL, STATION, Radio, utc
+from skeds import sked_board
 from storage import (
     DATA,
     NAME,
@@ -78,6 +80,8 @@ class Board:
         self.directory = StationDirectory()
         self.password_slot = asyncio.Semaphore(1)
         self.forecast_slot = asyncio.Semaphore(1)
+        self.weather_cache = FeedCache()
+        self.cve_cache = FeedCache(min_interval=6.2)
         self.sessions = 0
 
     async def login(self, t):
@@ -166,6 +170,12 @@ class Board:
                     if dest:
                         await self.write_mail(t, user, dest)
                         await t.ask("Enter for home > ")
+                elif choice == "8":
+                    await space_weather(t, self.weather_cache)
+                elif choice == "9":
+                    await sked_board(t, self.db, user, self.write_mail)
+                elif choice == "c":
+                    await cve_board(t, self.cve_cache)
             t.write("73 from GasCast.\x1b[0m\n")
             await w.drain()
         except (

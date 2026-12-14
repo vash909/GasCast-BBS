@@ -38,11 +38,21 @@ def menu_key(letter, label):
 
 
 HOME_SECTIONS = (
-    ("Local board", (("1", "Mail"), ("2", "News"), ("7", "Members"))),
+    (
+        "Local board",
+        (("1", "Mail"), ("2", "News"), ("7", "Members"), ("9", "Sked Board")),
+    ),
     (
         "Radio desk",
-        (("3", "DX Cluster"), ("4", "RBN spots"), ("5", "HF / VOACAP"), ("6", "APRS")),
+        (
+            ("3", "DX Cluster"),
+            ("4", "RBN spots"),
+            ("5", "HF / VOACAP"),
+            ("6", "APRS"),
+            ("8", "Space Weather"),
+        ),
     ),
+    ("Unix desk", (("C", "Daily CVEs"),)),
 )
 
 
@@ -257,7 +267,7 @@ class Terminal:
     def home(self, info):
         span = self.span
         paired = span >= 72
-        left = min(58, (span - 5) * 44 // 100) if paired else max(1, span - 4)
+        left = min(58, (span - 5) * 44 // 100) if paired else span
         right = span - left - 7 if paired else left
 
         def tab(label, size):
@@ -274,6 +284,11 @@ class Terminal:
 
         station = []
         for label, value in info.items():
+            if not paired:
+                lines = textwrap.wrap(label + "  " + clean(value), right)
+                lines[0] = ICE + lines[0][: len(label)] + INK + lines[0][len(label) :]
+                station.extend(lines)
+                continue
             lines = textwrap.wrap(clean(value), max(1, right - len(label) - 2))
             prefix = ICE + label + INK + "  "
             for i, line in enumerate(lines):
@@ -290,7 +305,10 @@ class Terminal:
             menu = [tab("MAIN MENU", left)]
             for title, commands in HOME_SECTIONS:
                 rows = command_rows(commands, left - 4, (left - 4) // 2)
-                menu.extend(panel_lines(title, rows, left))
+                if self.rows < 29:
+                    menu.extend([tab(title, left), *rows])
+                else:
+                    menu.extend(panel_lines(title, rows, left))
             menu.append(menu_key("Q", "Log off"))
             station.insert(0, tab("STATION", right))
             body = []

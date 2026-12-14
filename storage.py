@@ -26,6 +26,12 @@ def database():
         CREATE INDEX IF NOT EXISTS mailbox ON mail(dest,id);
         CREATE TABLE IF NOT EXISTS news(id INTEGER PRIMARY KEY, category TEXT, title TEXT,
             body TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS skeds(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
+            start TEXT NOT NULL, finish TEXT NOT NULL, band TEXT NOT NULL, mode TEXT NOT NULL,
+            locator TEXT NOT NULL, note TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS skeds_start ON skeds(start,id);
+        CREATE INDEX IF NOT EXISTS skeds_finish ON skeds(finish);
         CREATE TABLE IF NOT EXISTS stations(call TEXT PRIMARY KEY, seen INTEGER, details TEXT);
         CREATE TABLE IF NOT EXISTS receipts(sender TEXT, token TEXT, body TEXT, seen INTEGER,
             PRIMARY KEY(sender,token));

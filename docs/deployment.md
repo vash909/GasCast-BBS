@@ -63,6 +63,27 @@ The account, mailbox, article and station database is
 `/var/lib/gascast/bbs.sqlite`. For a live backup use SQLite's backup API.
 For an offline backup stop the service and copy the entire data directory.
 
+## Public desks
+
+Space Weather reads the [NOAA WWV bulletin](https://services.swpc.noaa.gov/text/wwv.txt)
+and [planetary Kp observations](https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json).
+The chart ends at the newest available observation and marks missing intervals.
+
+Daily CVEs uses the [NVD CVE API 2.0](https://nvd.nist.gov/developers/vulnerabilities)
+and the UTC publication day. Rejected records are excluded. The detail screen links
+to the source advisory. Ratings prefer CVSS 4.0, then 3.1, 3.0 and 2.0, with
+primary assessments preferred within a version. Records awaiting a rating show
+`UNRATED`. This service uses data from the NVD API but is not endorsed or
+certified by the NVD.
+
+Both feeds use outbound HTTPS without keys. Responses are cached in memory for
+ten minutes across sessions. A failed refresh labels the cached result. Public
+NVD requests are spaced at least 6.2 seconds apart.
+
+Skeds are stored in the BBS database with UTC start and end times. Any signed-in
+operator can post an appointment, withdraw their own, or contact another host by
+internal mail. Expired appointments are removed when the board is opened.
+
 ## DX cluster display
 
 The DX desk applies its band and mode filters to the local spot buffer for each
