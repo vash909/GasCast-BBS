@@ -37,10 +37,64 @@ def menu_key(letter, label):
     return f"{TEAL}[{AMBER}{letter}{TEAL}]{INK} {label}"
 
 
+HOME_SECTIONS = (
+    ("Local board", (("1", "Mail"), ("2", "News"), ("7", "Members"))),
+    (
+        "Radio desk",
+        (("3", "DX Cluster"), ("4", "RBN spots"), ("5", "HF / VOACAP"), ("6", "APRS")),
+    ),
+)
+
+
+def command_rows(commands, size, cell=0):
+    rows = []
+    line = ""
+    for key, label in commands:
+        item = menu_key(key, label)
+        gap = cell - width(line) % cell if cell else 3
+        if line and width(line) + gap + width(item) > size:
+            rows.append(line)
+            line = ""
+        line += (" " * gap if line else "") + item
+    if line:
+        rows.append(line)
+    return rows
+
+
+def panel_lines(title, rows, size):
+    """Frame styled rows by visible terminal cells; wrap overflow on narrow clients."""
+    inside = max(1, size - 4)
+    if size < 8:
+        return [
+            part
+            for row in [title, *rows]
+            for part in textwrap.wrap(SGR.sub("", row), max(1, size))
+        ]
+    heading = ".-[ " + title[: max(0, size - 7)] + " ]"
+    lines = [TEAL + heading + "-" * (size - len(heading) - 1) + "." + INK]
+    for row in rows:
+        parts = (
+            [row] if width(row) <= inside else textwrap.wrap(SGR.sub("", row), inside)
+        )
+        for part in parts:
+            lines.append(
+                TEAL
+                + "| "
+                + INK
+                + part
+                + " " * (inside - width(part))
+                + TEAL
+                + " |"
+                + INK
+            )
+    return [*lines, TEAL + "'" + "-" * (size - 2) + "'" + INK]
+
+
 class Terminal:
     def __init__(self, reader, writer):
         self.r, self.w = reader, writer
         self.skip_lf = False
+        self.page_lines = 0
         self.echo = False
         self.columns, self.rows = 80, 24
         self._size_received = False
@@ -54,6 +108,7 @@ class Terminal:
         return min(132, max(1, self.columns - 1))
 
     def write(self, s):
+        self.page_lines += s.count("\n")
         self.w.write(s.replace("\n", "\r\n").encode("ascii", "replace"))
 
     def _decode(self, data):
@@ -137,6 +192,25 @@ class Terminal:
                 + "\n"
             )
 
+    def panel(self, title, rows=(), commands=()):
+        """Pack shortcut labels together or break between commands as space permits."""
+        content = [*rows, *command_rows(commands, self.span - 4)]
+        self.write("\n".join(panel_lines(title, content, self.span)) + "\n")
+
+    def table_row(self, columns, values=None):
+        parts = []
+        available = self.span
+        for size, name, colour in columns:
+            if available <= 0:
+                break
+            cells = min(size, available)
+            value = name if values is None else values[name]
+            parts.append(
+                (TEAL if values is None else colour) + value[:cells].ljust(cells)
+            )
+            available -= cells + 1
+        self.write(" ".join(parts).rstrip() + INK + "\n")
+
     def picture(self, panels):
         """Center a group of illustrations, aligning each panel on its midline."""
         sizes = [max(map(width, lines)) for lines in panels]
@@ -155,6 +229,7 @@ class Terminal:
             self.write(" " * pad + (" " * gap).join(cells).rstrip() + INK + "\n")
 
     def page(self, title):
+        self.page_lines = 0
         self.write(INK + "\x1b[2J\x1b[H")
         home = title == "GasCast BBS"
         self.rule("GASCAST  /  AMATEUR RADIO" if home else title.upper(), "IU1BOT-4")
@@ -197,32 +272,6 @@ class Terminal:
                 + INK
             )
 
-        def choices(a, b):
-            first = menu_key(*a)
-            return first + " " * max(1, left // 2 - width(first)) + menu_key(*b)
-
-        board = choices(("1", "Mail"), ("2", "News"))
-        dx = choices(("3", "DX Cluster"), ("4", "RBN spots" if left >= 31 else "RBN"))
-        hf = choices(("5", "HF / VOACAP"), ("6", "APRS"))
-        members = menu_key("7", "Members")
-        logout = menu_key("Q", "Log off")
-
-        def group(title, entries):
-            heading = ".-[ " + title + " ]"
-            lines = [TEAL + heading + "-" * (left - len(heading) - 1) + "." + INK]
-            for entry in entries:
-                lines.append(
-                    TEAL
-                    + "|"
-                    + INK
-                    + entry
-                    + " " * (left - width(entry) - 2)
-                    + TEAL
-                    + "|"
-                    + INK
-                )
-            return [*lines, TEAL + "'" + "-" * (left - 2) + "'" + INK]
-
         station = []
         for label, value in info.items():
             lines = textwrap.wrap(clean(value), max(1, right - len(label) - 2))
@@ -238,12 +287,11 @@ class Terminal:
         station.extend(AMBER + line + INK for line in motto)
 
         if paired:
-            menu = [
-                tab("MAIN MENU", left),
-                *group("Local board", [board, members]),
-                *group("Radio desk", [dx, hf]),
-                logout,
-            ]
+            menu = [tab("MAIN MENU", left)]
+            for title, commands in HOME_SECTIONS:
+                rows = command_rows(commands, left - 4, (left - 4) // 2)
+                menu.extend(panel_lines(title, rows, left))
+            menu.append(menu_key("Q", "Log off"))
             station.insert(0, tab("STATION", right))
             body = []
             for n in range(max(len(menu), len(station))):
@@ -267,13 +315,8 @@ class Terminal:
             border = TEAL + "+" + "-" * (left + 2) + "+" + "-" * (right + 2) + "+" + INK
             body.append(border)
         else:
-            if (
-                width(board) + width(members) + 2 <= span
-                and width(hf) + width(logout) + 2 <= span
-            ):
-                menu = [board + "  " + members, dx, hf + "  " + logout]
-            else:
-                menu = [board, dx, hf, members + "  " + logout]
+            commands = [item for _, section in HOME_SECTIONS for item in section]
+            menu = command_rows([*commands, ("Q", "Log off")], span)
             body = [tab("MAIN MENU", left), *menu, tab("STATION", right), *station]
 
         self.write(INK + "\x1b[2J\x1b[H")

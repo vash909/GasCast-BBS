@@ -13,6 +13,7 @@ from pathlib import Path
 
 from aprsfi import SOURCE, LookupUnavailable, StationDirectory, last_report, timestamp
 from artwork import AMBER, ICE, INK, LEAF, TEAL
+from dxspots import BANDS_KHZ, MODE_NAMES, SpotFilters, band_label, mode_label
 from propagation import BANDS, prediction
 from radio import CALL, STATION, Radio, utc
 from storage import (
@@ -81,17 +82,12 @@ class Board:
 
     async def login(self, t):
         t.page("GasCast BBS")
-        t.write(
-            "Telnet sends your login in plain text. Use a password you do not\n"
-            "use anywhere else.\n"
-            + "    ".join(
-                (
-                    menu_key("L", "Log in"),
-                    menu_key("N", "New account"),
-                    menu_key("Q", "Quit"),
-                )
-            )
-            + "\n"
+        t.panel(
+            "Account",
+            [
+                "Telnet sends your login in plain text. Use a password you do not use anywhere else."
+            ],
+            [("L", "Log in"), ("N", "New account"), ("Q", "Quit")],
         )
         choice = (await t.ask("Select > ")).strip().lower()
         if choice not in ("l", "n", ""):
@@ -147,6 +143,7 @@ class Board:
         try:
             await t.negotiate()
             user = await self.login(t)
+            dx_filters = SpotFilters()
             while user:
                 t.home(system_info())
                 choice = (await t.ask(f"{user} @ GasCast > ")).strip().lower()
@@ -159,7 +156,7 @@ class Board:
                 elif choice == "2":
                     await self.news(t)
                 elif choice in ("3", "4"):
-                    await self.spots(t, "DX" if choice == "3" else "RBN")
+                    await self.spots(t, "DX" if choice == "3" else "RBN", dx_filters)
                 elif choice == "5":
                     await self.forecast(t)
                 elif choice == "6":
@@ -246,11 +243,16 @@ class Board:
                 )
             if not rows:
                 t.write("No messages on this page.\n")
-            cmd = (
-                await t.ask(
-                    "Message ID / [W] Write / [N] Next / [P] Previous / [B] Back > "
-                )
-            ).lower()
+            t.panel(
+                "Mailbox",
+                commands=[
+                    ("W", "Write"),
+                    ("N", "Next"),
+                    ("P", "Previous"),
+                    ("B", "Back"),
+                ],
+            )
+            cmd = (await t.ask("Message ID / command > ")).strip().lower()
             if cmd == "b":
                 return
             if cmd in ("p", "n"):
@@ -298,18 +300,19 @@ class Board:
                 "SELECT DISTINCT category FROM news ORDER BY category"
             )
         ]
-        for number, name in enumerate(categories, 1):
-            t.write(menu_key(number, clean(name)) + "\n")
+        t.panel(
+            "Bulletin categories",
+            [menu_key(i, clean(cat)) for i, cat in enumerate(categories, 1)],
+        )
         return categories
 
     async def sysop_menu(self, t, user):
         while can_publish(self.db, user):
             t.page("News")
-            t.rule("SYSOP DESK")
-            t.write(menu_key("W", "Write bulletin") + "\n")
+            commands = [("W", "Write bulletin")]
             if user == "sysop":
-                t.write(menu_key("G", "Grant bulletin access") + "\n")
-            t.write(menu_key("B", "Back to home") + "\n")
+                commands.append(("G", "Grant bulletin access"))
+            t.panel("SYSOP DESK", commands=[*commands, ("B", "Back to home")])
             choice = (await t.ask("Sysop desk > ")).strip().lower()
             if choice == "b":
                 return
@@ -413,44 +416,129 @@ class Board:
                         )
                         await t.ask("Enter for articles > ")
 
-    async def spots(self, t, name):
+    async def select_filter(self, t, label, values, current):
+        t.page("DX Cluster")
+        notes = [
+            "   ".join(values),
+            "Enter keeps the current setting. All removes this filter.",
+        ]
+        if label == "Mode":
+            notes.append(
+                "Modes come from spot reports. A missing or ambiguous mode appears as Unknown."
+            )
+        t.panel(label + " filter", notes)
+        while True:
+            choice = (await t.ask(f"{label} [{current}] > ", 12)).strip().lower()
+            if not choice:
+                return current
+            if label == "Band" and choice + "m" in values:
+                choice += "m"
+            for value in values:
+                if value.lower() == choice:
+                    return value
+            t.paragraph("Choose one of the values shown above.")
+
+    async def spots(self, t, name, filters):
+        is_dx = name == "DX"
+        title = "DX Cluster" if is_dx else "Reverse Beacon Network"
         call = ""
-        if name == "RBN":
-            t.page("Reverse Beacon Network")
+        if not is_dx:
+            t.page(title)
             call = (
                 (await t.ask("Spotted callsign (Enter for latest) > ", 20))
                 .strip()
                 .upper()
             )
         while True:
-            t.page("DX Cluster" if name == "DX" else "Reverse Beacon Network")
-            t.write(
-                f"{name} feed: {self.radio.state[name]}  {call}\n"
-                + TEAL
-                + f"{'UTC':<7}{'kHz':<11}{'Station':<14}{'Receiver':<15}Report"
-                + INK
-                + "\n"
-            )
-            count = 0
+            t.page(title)
+            commands = [("R", "Refresh")]
+            if is_dx:
+                summary = f"Band: {filters.band}    Mode: {filters.mode}"
+                commands += [("F", "Band"), ("M", "Mode"), ("X", "Clear filters")]
+            else:
+                summary = f"Station: {call or 'All'}"
+                commands.append(("S", "Find station"))
+            commands.append(("B", "Back"))
+            t.panel("Spot desk", [summary], commands)
+            t.rule("Latest spots", self.radio.state[name])
+
+            # Columns are shared by the header and data. Prioritise the RBN report
+            # (including signal strength) and expand remarks into the remaining width.
+            columns = [(5, "UTC", INK), (9, "kHz", AMBER), (12, "Station", ICE)]
+            if is_dx:
+                columns.extend([(7, "Band", INK), (7, "Mode", INK)])
+            if t.span >= (62 if is_dx else 44):
+                columns.append((12, "Receiver", ICE))
+            used = sum(size + 1 for size, _, _ in columns)
+            if t.span > used:
+                columns.append((t.span - used, "Report", INK))
+
+            t.table_row(columns)
+            limit = max(1, min(40, t.rows - t.page_lines - 1))
+            shown = 0
+            cutoff = time.time() - 86400
             for ts, rx, freq, dx, detail, hour in self.radio.spots[name]:
-                if (call and dx != call) or time.time() - ts > 86400:
+                if ts < cutoff or (call and dx != call):
                     continue
-                t.write(
-                    f"{hour}Z  {AMBER}{freq:<9}{INK}  {ICE}{dx:<12}{INK}  {rx:<13}  {detail[: max(8, t.span - 47)]}\n"
+                band, mode = (
+                    (band_label(freq), mode_label(detail)) if is_dx else ("", "")
                 )
-                count += 1
-                if count >= min(40, 12 + max(0, t.rows - 26)):
+                if is_dx and not filters.matches(band, mode):
+                    continue
+                t.table_row(
+                    columns,
+                    {
+                        "UTC": hour + "Z",
+                        "kHz": freq,
+                        "Station": dx,
+                        "Receiver": rx,
+                        "Band": band,
+                        "Mode": mode,
+                        "Report": detail,
+                    },
+                )
+                shown += 1
+                if shown >= limit:
                     break
-            if not count:
-                t.write("No matching spots received in the current buffer.\n")
-            if (await t.ask("[R] Refresh / [B] Back > ")).lower() != "r":
+            if not shown:
+                t.paragraph(
+                    "No matching spots in the last 24 hours."
+                    if self.radio.spots[name]
+                    else "Waiting for spots from the feed."
+                )
+            valid = {key.lower() for key, _ in commands}
+            while True:
+                cmd = (await t.ask(f"{name} > ")).strip().lower()
+                if not cmd or cmd in valid:
+                    break
+                t.paragraph("Choose a command from the spot desk.")
+            if cmd == "b":
                 return
+            if is_dx and cmd == "f":
+                filters.band = await self.select_filter(
+                    t, "Band", ("All", *BANDS_KHZ, "Unknown"), filters.band
+                )
+            elif is_dx and cmd == "m":
+                filters.mode = await self.select_filter(
+                    t, "Mode", ("All", *MODE_NAMES, "Unknown"), filters.mode
+                )
+            elif is_dx and cmd == "x":
+                filters.band = filters.mode = "All"
+            elif not is_dx and cmd == "s":
+                call = (
+                    (await t.ask("Spotted callsign (Enter for latest) > ", 20))
+                    .strip()
+                    .upper()
+                )
 
     async def forecast(self, t):
         t.page("HF Propagation")
-        t.write(
-            "GasCast to your destination | monthly median, short path, 100 W\n"
-            "0 dBi antennas | required SNR 24 dB-Hz | reliability by UTC hour\n"
+        t.panel(
+            "Circuit",
+            [
+                "GasCast to your destination | monthly median, short path, 100 W",
+                "0 dBi antennas | required SNR 24 dB-Hz | reliability by UTC hour",
+            ],
         )
         try:
             lat = float(await t.ask("Receiver latitude (-90..90) > ", 12))
@@ -520,14 +608,22 @@ class Board:
     async def aprs(self, t, user):
         while True:
             t.page("APRS")
-            t.write(
-                f"{STATION}  {self.radio.state['APRS']}\n"
-                "Incoming messages: start with @username to route to a mailbox.\n"
-                "Other messages go to the sysop. Read replies in Mail.\n"
+            t.panel(
+                "APRS-IS",
+                [
+                    f"{STATION}   {self.radio.state['APRS']}",
+                    "Incoming mail: use @username to address an operator. Other messages go to the sysop.",
+                ],
             )
-            cmd = (
-                await t.ask("[S] Send message / [L] Station lookup / [B] Back > ")
-            ).lower()
+            t.panel(
+                "APRS desk",
+                commands=[
+                    ("S", "Send message"),
+                    ("L", "Station lookup"),
+                    ("B", "Back"),
+                ],
+            )
+            cmd = (await t.ask("APRS > ")).strip().lower()
             if cmd == "b":
                 return
             if cmd == "s":

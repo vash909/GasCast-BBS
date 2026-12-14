@@ -63,6 +63,19 @@ The account, mailbox, article and station database is
 `/var/lib/gascast/bbs.sqlite`. For a live backup use SQLite's backup API.
 For an offline backup stop the service and copy the entire data directory.
 
+## DX cluster display
+
+The DX desk applies its band and mode filters to the local spot buffer for each
+Telnet session. Frequency ranges in `dxspots.py` use the international
+[ADIF band enumeration](https://adif.org/315/ADIF_315.htm#Band_Enumeration).
+Mode aliases come from the free-text report. A missing or ambiguous label is
+shown as `Unknown`. Add band ranges or report aliases in that module to extend
+both the classifier and the filter menus.
+
+Home sections and shortcut labels are grouped in `terminal.HOME_SECTIONS`.
+Screens share the width-aware panel and table renderers in `terminal.py`.
+Home commands are handled after login in `Board.client`.
+
 ## Bulletin access
 
 At the home prompt, type `/sysop` to open the unlisted bulletin desk.

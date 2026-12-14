@@ -14,7 +14,8 @@ from terminal import clean
 STATION = "IU1BOT-4"
 CALL = re.compile(r"[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?")
 SPOT = re.compile(
-    r"DX de\s+([A-Z0-9/#-]+):?\s+([\d.]+)\s+(\S+)\s+(.*?)\s+(\d{4})Z\b", re.IGNORECASE
+    r"DX de\s+([A-Z0-9/#-]+):?\s+(\d+(?:\.\d+)?)\s+(\S+)\s+(?:(.*?)\s+)?(\d{4})Z\b",
+    re.IGNORECASE,
 )
 LOG = logging.getLogger("radio")
 
@@ -87,7 +88,14 @@ class Radio:
                 if match:
                     rx, freq, dx, detail, hour = match.groups()
                     self.spots[name].appendleft(
-                        (time.time(), rx, freq, dx.upper(), clean(detail), hour)
+                        (
+                            time.time(),
+                            rx,
+                            freq,
+                            clean(dx.upper()),
+                            clean(detail or ""),
+                            hour,
+                        )
                     )
                     self.state[name] = "Receiving"
         finally:
