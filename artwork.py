@@ -8,43 +8,41 @@ def pen(fg, bg=40):
 
 
 INK = "\x1b[0;37;40m"
-ICE = pen(96)
-TEAL = pen(36)
-AMBER = pen(93)
-COPPER = pen(33)
-BLUE = pen(94)
 WHITE = pen(97)
-LEAF = pen(92)
+AMBER = pen(93)
+OCHRE = pen(33)
+GREY = pen(90)
 
-OCEAN = pen(96, 44)
-NAVY = pen(94, 44)
-FROST = pen(97, 46)
-LABEL = pen(30, 46)
-GOLD = pen(30, 43)
-IVORY = pen(30, 47)
-DIAL = pen(93, 44)
+# Keep dark grey for decorative shading. Text uses black on light fills,
+# or light grey, white and yellow on black.
+LABEL = pen(30, 47)
+GOLD = pen(30, 103)
+PANEL = pen(97, 100)
+SHADE = pen(37, 100)
+SNOW = pen(97, 47)
+BRASS = pen(30, 43)
 PALETTE = {
-    "i": ICE,
-    "t": TEAL,
+    "i": WHITE,
+    "t": INK,
     "a": AMBER,
-    "o": COPPER,
-    "b": BLUE,
+    "o": OCHRE,
+    "b": GREY,
     "w": WHITE,
-    "g": LEAF,
-    "sea": OCEAN,
-    "shade": NAVY,
-    "sky": FROST,
+    "g": AMBER,
+    "sea": PANEL,
+    "shade": SHADE,
+    "sky": LABEL,
     "case": LABEL,
     "gold": GOLD,
-    "paper": IVORY,
-    "dial": DIAL,
-    "hot": pen(93, 41),
-    "sun": pen(97, 43),
-    "lcd": pen(92, 44),
-    "signal": pen(97, 42),
-    "steel": pen(97, 44),
-    "red": pen(97, 41),
-    "cloud": pen(97, 47),
+    "paper": LABEL,
+    "dial": AMBER,
+    "hot": BRASS,
+    "sun": GOLD,
+    "lcd": AMBER,
+    "signal": GOLD,
+    "steel": PANEL,
+    "red": BRASS,
+    "cloud": SNOW,
 }
 
 # Five-row sign lettering. The additional column on the right is a shadow.
@@ -90,7 +88,7 @@ def lettering(name):
     """Render a chromed sign with ASCII highlights and a one-cell extrusion."""
     glyphs = [GLYPHS[ch] for ch in name]
     rows = [" ".join(parts) for parts in zip(*glyphs)]
-    tones = (pen(97, 47), pen(97, 46), pen(96, 46), pen(96, 44), pen(94, 44))
+    tones = (SNOW, LABEL, GOLD, pen(93, 43), BRASS)
     result = []
     for y, row in enumerate(rows):
         line = []
@@ -98,7 +96,7 @@ def lettering(name):
             if ch == "#":
                 line.append(("~  =#"[y], tones[y]))
             elif x and row[x - 1] == "#":
-                line.append((":" if y < 3 else ".", BLUE))
+                line.append((":" if y < 3 else ".", GREY))
             else:
                 line.append((" ", INK))
         result.append(line)

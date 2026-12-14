@@ -87,7 +87,7 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                 sign = [render_cells(row) for row in lettering(name)]
                 self.assertEqual(len({width(row) for row in sign}), 1)
                 for drawing in (sign, *map(painted, SCENES[title])):
-                    self.assertRegex("".join(drawing), r"\x1b\[\d+;4[1-7]m")
+                    self.assertRegex("".join(drawing), r"\x1b\[\d+;(?:4[1-7]|10[0-7])m")
                     for line in drawing:
                         self.assertRegex(SGR.sub("", line), r"^[ -~]*$")
                 writer = Capture()
@@ -97,6 +97,21 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                 for line in writer.decode().splitlines():
                     if line:
                         self.assertTrue(line.endswith(INK))
+
+    def test_shack_roof_has_a_black_background(self):
+        for cols, rows in ((79, 9), (79, 12), (119, 22), (132, 24)):
+            tiles = "/::/::/" if rows >= 16 else "/:/:/"
+            roof = next(
+                line for line in landscape(cols, rows) if tiles in SGR.sub("", line)
+            )
+            start = SGR.sub("", roof).index(tiles)
+            for x in range(start, start + len(tiles)):
+                colour = next(
+                    m.group()
+                    for m in reversed(list(SGR.finditer(roof)))
+                    if width(roof[: m.start()]) <= x
+                )
+                self.assertTrue(colour.endswith(";40m"), colour)
 
     def test_paired_antenna_centres_stay_on_axis(self):
         for name in ("DX Cluster", "Sked Board", "APRS"):

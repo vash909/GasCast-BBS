@@ -11,7 +11,7 @@ from http.client import HTTPException
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from artwork import AMBER, BLUE, COPPER, ICE, INK, LEAF, PALETTE, WHITE
+from artwork import AMBER, GOLD, INK, WHITE, PALETTE
 from terminal import clean
 
 WWV = "https://services.swpc.noaa.gov/text/wwv.txt"
@@ -197,12 +197,12 @@ def cve_page(day, start, size):
 
 
 LEVEL_INK = {
-    "CRITICAL": AMBER,
-    "HIGH": COPPER,
-    "MEDIUM": ICE,
-    "LOW": LEAF,
+    "CRITICAL": GOLD,
+    "HIGH": AMBER,
+    "MEDIUM": WHITE,
+    "LOW": INK,
     "NONE": WHITE,
-    "UNRATED": BLUE,
+    "UNRATED": INK,
 }
 
 

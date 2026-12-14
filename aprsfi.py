@@ -7,7 +7,7 @@ import os
 import time
 from urllib.parse import urlencode
 
-from radio import CALL
+from radio import CALL, utc
 
 SOURCE = "https://aprs.fi"
 USER_AGENT = "GasCast-BBS/1.0 (+telnet://44.30.181.181:23)"
@@ -27,6 +27,44 @@ def timestamp(entry, field):
 
 def last_report(entry):
     return max(timestamp(entry, "lasttime"), timestamp(entry, "status_lasttime"))
+
+
+def station_fields(entry):
+    """Fields from aprs.fi's location record, with independent report times."""
+
+    def value(key, unit=""):
+        raw = entry.get(key)
+        return f"{raw}{unit}" if raw not in (None, "") else "Not reported"
+
+    def reported(key):
+        ts = timestamp(entry, key)
+        return utc(ts) if ts else "Not reported"
+
+    kind = "weather station" if entry.get("type") == "w" else "station"
+    yield "Station", f"{entry['name']}  /  APRS {kind}"
+    if entry.get("showname") and entry["showname"] != entry["name"]:
+        yield "Display name", entry["showname"]
+    if any(entry.get(key) not in (None, "") for key in ("lat", "lng")):
+        yield "Lat / Lon", f"{value('lat')}  /  {value('lng')}  (decimal degrees)"
+    else:
+        yield "Lat / Lon", "Not reported"
+    yield "Comment", value("comment")
+    yield "APRS path", value("path")
+    yield "Status", value("status")
+    yield "Last position", reported("lasttime")
+    yield "First at QTH", reported("time")
+    yield "Last status", reported("status_lasttime")
+    yield "From > To", f"{value('srccall')} > {value('dstcall')}"
+    yield "Symbol", value("symbol")
+    if entry.get("phg") not in (None, ""):
+        yield "PHG", entry["phg"]
+    for key, label, unit in (
+        ("altitude", "Altitude", " m"),
+        ("speed", "Speed", " km/h"),
+        ("course", "Course", " deg"),
+    ):
+        if entry.get(key) not in (None, ""):
+            yield label, value(key, unit)
 
 
 def fetch_locations(call, api_key):

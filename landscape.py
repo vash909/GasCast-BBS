@@ -5,16 +5,14 @@ from itertools import pairwise
 
 from artwork import (
     AMBER,
-    BLUE,
-    DIAL,
-    FROST,
-    ICE,
-    INK,
-    NAVY,
-    OCEAN,
-    PALETTE,
-    TEAL,
+    GREY,
+    GOLD,
+    SNOW,
     WHITE,
+    INK,
+    SHADE,
+    LABEL,
+    PALETTE,
     lettering,
     render_cells,
 )
@@ -57,7 +55,7 @@ def landscape(cols, rows):
         (0.97, 0.05, "+"),
         (0.45, 0.32, "."),
     ):
-        put(int(cols * x), int(rows * y), star, BLUE)
+        put(int(cols * x), int(rows * y), star, GREY)
 
     # Heights live on cell boundaries. Each summit has a slash on one side
     # and a backslash on the other, sharing the same upper corner.
@@ -78,17 +76,17 @@ def landscape(cols, rows):
             y = min(left, right) if left != right else left - 1
             lit = right > left
             edge = "/" if right < left else "\\" if lit else "_"
-            put(x, y, edge, TEAL if foreground else WHITE)
+            put(x, y, edge, INK if foreground else WHITE)
             for depth in range(1, rows - y):
                 index = x + depth * (2 if lit else -2)
                 if foreground:
-                    shade = TEAL if lit else BLUE
+                    shade = INK if lit else GREY
                     pattern = "/:..    " if lit else "  .     "
                 elif lit:
-                    shade = FROST if depth <= 2 else OCEAN
+                    shade = SNOW if depth <= 2 else LABEL
                     pattern = " .:  // "
                 else:
-                    shade = NAVY
+                    shade = SHADE
                     pattern = "  .: .  "
                 put(x, y + depth, pattern[index % len(pattern)], shade)
         return heights
@@ -143,16 +141,16 @@ def landscape(cols, rows):
         if base >= rows:
             continue
         if large:
-            put(cx, base - 2, "^", TEAL)
-            put(cx - 1, base - 1, "/^\\", TEAL)
-        put(cx - 1, base, "/|\\", ICE)
+            put(cx, base - 2, "^", INK)
+            put(cx - 1, base - 1, "/^\\", INK)
+        put(cx - 1, base, "/|\\", WHITE)
 
     # Guy wires run to anchors outside the foundation.
     apex = 5 if large else 3
     for y in range(apex, rows - 1):
         reach = 2 + round((y - apex) * cols * 0.17 / max(1, rows - 2 - apex))
-        put(mast_x - reach, y, ".", ICE)
-        put(mast_x + reach, y, ".", TEAL)
+        put(mast_x - reach, y, ".", WHITE)
+        put(mast_x + reach, y, ".", INK)
     shack = (
         (
             "       ||=        __",
@@ -173,6 +171,9 @@ def landscape(cols, rows):
             " |____|_||__|",
         )
     )
+    if not large and rows == 9:
+        # The compact home has four cells of height below the sign.
+        shack = ("   _||______", "  /:/:/:/:/\\", " | [+] _ |[]|", " |____|_||__|")
     shack_x = mast_x - (len(shack[-1]) + cols // 9)
     if rows - len(shack) < 5 and shack_x < 43:
         shack_x = 43
@@ -181,12 +182,12 @@ def landscape(cols, rows):
     for i, line in enumerate(shack):
         y = rows - len(shack) + i
         face = line.lstrip()
-        put(
-            shack_x + len(line) - len(face),
-            y,
-            face,
-            OCEAN if i < len(shack) - 3 else ICE,
-        )
+        # Clear the mountain behind the entire roof, including its gable.
+        start_x = shack_x + len(line) - len(face)
+        put(start_x, y, face, WHITE)
+        for offset, ch in enumerate(face):
+            if ch == ":":
+                put(start_x + offset, y, ch, GREY)
         for window in ("[++]", "[+]", "[]"):
             start = line.find(window)
             while start >= 0:
@@ -195,11 +196,11 @@ def landscape(cols, rows):
 
     # Directional array, rotator, alternating steel braces and climbing ladder.
     boom = min(11 if large else 7, mast_x - 44)
-    put(mast_x - boom, 1, "=" * (2 * boom + 1), ICE)
+    put(mast_x - boom, 1, "=" * (2 * boom + 1), WHITE)
     for offset in range(1 - boom, boom, 4 if large else 3):
         for y, char in enumerate("|+|"):
-            put(mast_x + offset, y, char, WHITE if y == 1 else TEAL)
-    put(mast_x - 1, 2, "[o]", DIAL)
+            put(mast_x + offset, y, char, WHITE if y == 1 else INK)
+    put(mast_x - 1, 2, "[o]", GOLD)
     for y in range(3, rows - 1):
         half = 1 + round((y - 3) * (4 if large else 2) / max(1, rows - 5))
         inner = 2 * half - 1
@@ -220,16 +221,16 @@ def landscape(cols, rows):
             PALETTE["steel"] if course == 3 else WHITE,
         )
         if large:
-            put(mast_x + half + 1, y, ":" if y % 2 else "=", TEAL)
+            put(mast_x + half + 1, y, ":" if y % 2 else "=", INK)
     foot = 6 if large else 4
-    put(mast_x - foot, rows - 1, "[" + "_" * (foot * 2 - 1) + "]", TEAL)
+    put(mast_x - foot, rows - 1, "[" + "_" * (foot * 2 - 1) + "]", INK)
 
     # The wordmark has its own negative space, even at the compact height.
     for y, line in enumerate(lettering("GASCAST"), sign_top):
         grid[y][1 : 1 + len(line)] = line
 
     if large:
-        put(2, 7, " A M A T E U R   R A D I O   B B S ", OCEAN)
+        put(2, 7, " A M A T E U R   R A D I O   B B S ", LABEL)
         put(37, 7, "///", AMBER)
 
     return [render_cells(row) for row in grid]

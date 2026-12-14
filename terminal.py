@@ -5,21 +5,18 @@ from collections import deque
 
 from artwork import (
     AMBER,
-    BLUE,
-    DIAL,
+    GREY,
     GOLD,
-    ICE,
     INK,
     LABEL,
-    LEAF,
+    WHITE,
     LOGO,
-    NAVY,
-    OCEAN,
+    SHADE,
+    PANEL,
     PALETTE,
     RECEIVER,
     SCENES,
     SIGN_NAMES,
-    TEAL,
     lettering,
     render_cells,
 )
@@ -43,7 +40,7 @@ def width(text):
 
 
 def menu_key(letter, label):
-    return f"{DIAL}[{letter}]{INK} {label}"
+    return f"{AMBER}[{letter}]{INK} {label}"
 
 
 def ribbon(label, size, end="", primary=False):
@@ -55,15 +52,15 @@ def ribbon(label, size, end="", primary=False):
     space = max(0, size - len(title) - len(suffix))
     trim = min(3, space // 2)
     return (
-        (LABEL if primary else OCEAN)
+        (GOLD if primary else LABEL)
         + title[:size]
-        + (OCEAN if primary else NAVY)
+        + (PANEL if primary else SHADE)
         + "/" * trim
-        + NAVY
+        + SHADE
         + " " * (space - 2 * trim)
-        + OCEAN
+        + PANEL
         + "/" * trim
-        + (GOLD if primary else DIAL)
+        + (LABEL if primary else AMBER)
         + suffix
         + INK
     )
@@ -71,7 +68,7 @@ def ribbon(label, size, end="", primary=False):
 
 def rail(size):
     cap = min(5, size // 2)
-    return OCEAN + "/" * cap + BLUE + "-" * (size - 2 * cap) + OCEAN + "/" * cap + INK
+    return PANEL + "/" * cap + GREY + "-" * (size - 2 * cap) + PANEL + "/" * cap + INK
 
 
 HOME_SECTIONS = (
@@ -124,18 +121,18 @@ def panel_lines(title, rows, size):
         )
         for part in parts:
             lines.append(
-                NAVY
+                SHADE
                 + "|"
                 + INK
                 + " "
                 + part
                 + " " * (inside - width(part))
                 + " "
-                + NAVY
+                + SHADE
                 + "|"
                 + INK
             )
-    return [*lines, BLUE + "'" + "-" * (size - 2) + "'" + INK]
+    return [*lines, GREY + "'" + "-" * (size - 2) + "'" + INK]
 
 
 class Terminal:
@@ -238,7 +235,7 @@ class Terminal:
     def meter(self, count, size, colour):
         """A fixed-width segmented meter with a dark track."""
         filled = min(size, max(0, count))
-        self.write(colour + "|" * filled + NAVY + "." * (size - filled) + INK + "\n")
+        self.write(colour + "|" * filled + SHADE + "." * (size - filled) + INK + "\n")
 
     def table_row(self, columns, values=None):
         parts = []
@@ -322,14 +319,14 @@ class Terminal:
         for label, value in info.items():
             if not paired:
                 lines = textwrap.wrap(label + "  " + clean(value), right)
-                lines[0] = ICE + lines[0][: len(label)] + INK + lines[0][len(label) :]
+                lines[0] = AMBER + lines[0][: len(label)] + INK + lines[0][len(label) :]
                 station.extend(lines)
                 continue
             lines = textwrap.wrap(clean(value), max(1, right - len(label) - 2))
-            prefix = ICE + label + INK + "  "
+            prefix = AMBER + label + INK + "  "
             for i, line in enumerate(lines):
                 station.append((prefix if i == 0 else " " * (len(label) + 2)) + line)
-        station.append(ICE + "XZ Group" + INK + "  https://xzgroup.net")
+        station.append(AMBER + "XZ Group" + INK + "  https://xzgroup.net")
         motto = textwrap.wrap(
             "This BBS proudly runs on hardware rescued from the trash.", right
         )
@@ -359,21 +356,21 @@ class Terminal:
                 a = menu[n] if n < len(menu) else ""
                 b = station[n] if n < len(station) else ""
                 body.append(
-                    TEAL
+                    GREY
                     + "| "
                     + INK
                     + a
                     + " " * (left - width(a))
-                    + TEAL
+                    + GREY
                     + " | "
                     + INK
                     + b
                     + " " * (right - width(b))
-                    + TEAL
+                    + GREY
                     + " |"
                     + INK
                 )
-            border = TEAL + "+" + "-" * (left + 2) + "+" + "-" * (right + 2) + "+" + INK
+            border = GREY + "+" + "-" * (left + 2) + "+" + "-" * (right + 2) + "+" + INK
             body.append(border)
         else:
             commands = [item for _, section in HOME_SECTIONS for item in section]
@@ -394,8 +391,8 @@ class Terminal:
     async def ask(self, prompt, limit=100, secret=False):
         marker = ""
         if prompt != "> " and width(prompt) + 4 < self.span:
-            marker = DIAL + ">>" + INK + " "
-        styled_prompt = marker + LEAF + prompt + INK
+            marker = AMBER + ">>" + INK + " "
+        styled_prompt = marker + WHITE + prompt + INK
         self.write(styled_prompt)
         await self.w.drain()
         buf = bytearray()

@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import getpass
+import json
 import logging
 import os
 import re
@@ -8,11 +9,18 @@ import shutil
 import sqlite3
 import subprocess
 import time
+import textwrap
 from functools import lru_cache
 from pathlib import Path
 
-from aprsfi import SOURCE, LookupUnavailable, StationDirectory, last_report, timestamp
-from artwork import AMBER, ICE, INK, LABEL, PALETTE
+from aprsfi import (
+    SOURCE,
+    LookupUnavailable,
+    StationDirectory,
+    last_report,
+    station_fields,
+)
+from artwork import AMBER, WHITE, INK, LABEL, PALETTE
 from bulletins import FeedCache, cve_board, space_weather
 from dxspots import BANDS_KHZ, MODE_NAMES, SpotFilters, band_label, mode_label
 from propagation import BANDS, prediction
@@ -224,7 +232,7 @@ class Board:
                 return visible[int(choice) - offset - 1]
 
     async def write_mail(self, t, user, dest, subject=None):
-        t.write(f"To: {ICE}{dest}{INK}\n")
+        t.write(f"To: {WHITE}{dest}{INK}\n")
         if subject is None:
             subject = (await t.ask("Subject > ", 60)).strip() or "(no subject)"
         body = await compose(t)
@@ -245,7 +253,7 @@ class Board:
                 t.write(LABEL + header[: t.span].ljust(t.span) + INK + "\n")
             for row in rows:
                 t.write(
-                    f"{AMBER}{row['id']:4}{INK}  {row['created'][:16]}Z  {ICE}{row['sender']:<16}{INK}  {row['subject'][: max(8, t.span - 43)]}\n"
+                    f"{AMBER}{row['id']:4}{INK}  {row['created'][:16]}Z  {WHITE}{row['sender']:<16}{INK}  {row['subject'][: max(8, t.span - 43)]}\n"
                 )
             if not rows:
                 t.write("No messages on this page.\n")
@@ -470,11 +478,11 @@ class Board:
 
             # Columns are shared by the header and data. Prioritise the RBN report
             # (including signal strength) and expand remarks into the remaining width.
-            columns = [(5, "UTC", INK), (9, "kHz", AMBER), (12, "Station", ICE)]
+            columns = [(5, "UTC", INK), (9, "kHz", AMBER), (12, "Station", WHITE)]
             if is_dx:
                 columns.extend([(7, "Band", INK), (7, "Mode", INK)])
             if t.span >= (62 if is_dx else 44):
-                columns.append((12, "Receiver", ICE))
+                columns.append((12, "Receiver", WHITE))
             used = sum(size + 1 for size, _, _ in columns)
             if t.span > used:
                 columns.append((t.span - used, "Report", INK))
@@ -650,16 +658,25 @@ class Board:
                 if (await t.ask("[R] Retry / [B] Back > ")).lower() == "r":
                     continue
                 return
+            if len(rows) == 1:
+                if await self.station_card(t, rows[0], single=True) == "r":
+                    continue
+                return
             while True:
-                t.page("APRS")
-                t.write(f"Station lookup: {call}   Source: {SOURCE}\n")
+                # Leave space for the full list of up to 16 SSIDs.
+                if len(rows) + 15 <= t.rows:
+                    t.page("APRS")
+                else:
+                    t.masthead("APRS  /  STATION LOOKUP")
+                t.rule(call, SOURCE)
                 if not rows:
                     t.write("No station reports found on aprs.fi.\n")
                 else:
-                    t.write("Station       Latest position or status report (UTC)\n")
+                    t.paragraph("Station       Latest position or status report (UTC)")
                 for i, row in enumerate(rows, 1):
                     ts = last_report(row)
-                    t.write(f"[{i}] {row['name']:<9} {utc(ts) if ts else 'Unknown'}\n")
+                    label = f"{row['name']:<9} {utc(ts) if ts else 'Unknown'}"
+                    t.write(menu_key(f"{i:2}", label) + "\n")
                 cmd = (
                     await t.ask("Station number / [R] Refresh / [B] Back > ")
                 ).lower()
@@ -667,37 +684,50 @@ class Board:
                     return
                 if cmd == "r":
                     break
-                if not cmd.isdigit() or not 1 <= int(cmd) <= len(rows):
-                    continue
-                row = rows[int(cmd) - 1]
-                name = row["name"]
+                if cmd.isdigit() and 1 <= int(cmd) <= len(rows):
+                    if await self.station_card(t, rows[int(cmd) - 1]) == "r":
+                        break
+
+    async def station_card(self, t, row, single=False):
+        name = row["name"]
+        fields = list(station_fields(row))
+        fields.append(("Source", f"{SOURCE}/info/a/{name}"))
+        heard = self.db.execute(
+            "SELECT seen, details FROM stations WHERE call=?", (name,)
+        ).fetchone()
+        if heard:
+            fields.append(("BBS heard", utc(heard[0])))
+            local = json.loads(heard[1] or "{}")
+            if local.get("path") and local["path"] != row.get("path"):
+                fields.append(("BBS path", local["path"]))
+
+        # Wrap before adding ANSI colour. Continued lines stay under the value.
+        indent = 16 if t.span >= 36 else 0
+        lines = []
+        for label, raw in fields:
+            value = clean(raw).strip() or "Not reported"
+            if not indent:
+                lines.extend(textwrap.wrap(label + ": " + value, t.span))
+                continue
+            parts = textwrap.wrap(value, t.span - indent, break_on_hyphens=False)
+            lines.append(f"{AMBER}{label:<{indent}}{INK}{parts[0]}")
+            lines.extend(" " * indent + part for part in parts[1:])
+
+        offset = 0
+        while offset < len(lines):
+            if t.rows >= 32 and len(lines) + 14 <= t.rows:
                 t.page("APRS")
-                t.paragraph(f"{name}   Source: {SOURCE}/info/a/{name}")
-                for label, field in (
-                    ("Position reported", "lasttime"),
-                    ("Status reported", "status_lasttime"),
-                ):
-                    ts = timestamp(row, field)
-                    if ts:
-                        t.write(f"{label}: {utc(ts)}\n")
-                for field, label in (
-                    ("lat", "Latitude"),
-                    ("lng", "Longitude"),
-                    ("comment", "Comment"),
-                    ("status", "Status"),
-                    ("speed", "Speed (km/h)"),
-                    ("course", "Course (degrees)"),
-                    ("altitude", "Altitude (m)"),
-                    ("path", "APRS path"),
-                ):
-                    if row.get(field) not in (None, ""):
-                        t.paragraph(f"{label}: {clean(row[field])}")
-                heard = self.db.execute(
-                    "SELECT seen FROM stations WHERE call=?", (name,)
-                ).fetchone()
-                if heard:
-                    t.write(f"Last packet heard by this BBS (local): {utc(heard[0])}\n")
-                await t.ask("Enter for matches > ")
+            else:
+                t.masthead("APRS  /  STATION LOOKUP")
+            t.rule(name, "aprs.fi  /  UTC")
+            count = max(1, t.rows - t.page_lines - 1)
+            t.write("\n".join(lines[offset : offset + count]) + "\n")
+            offset += count
+            if offset < len(lines):
+                if (await t.ask("Enter for more / [B] Back > ")).strip().lower() == "b":
+                    return "b"
+        back = "APRS" if single else "matches"
+        return (await t.ask(f"[R] Refresh / Enter for {back} > ")).strip().lower()
 
 
 async def serve(db):

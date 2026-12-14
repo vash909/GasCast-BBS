@@ -84,6 +84,19 @@ Skeds are stored in the BBS database with UTC start and end times. Any signed-in
 operator can post an appointment, withdraw their own, or contact another host by
 internal mail. Expired appointments are removed when the board is opened.
 
+## APRS station lookup
+
+Station lookup uses the [aprs.fi location API](https://aprs.fi/page/api)
+with `APRS_FI_API_KEY`. A callsign without an SSID queries the base call and
+SSIDs 1 through 15 together. Results are cached for ten seconds. A single
+match opens directly. Multiple matches are sorted by the latest position
+or status report.
+
+The card shows the first and last reports at the current coordinates and
+the latest status time in UTC. The APRS path comes from aprs.fi. When
+GasCast has received a packet locally, the card also shows its receipt
+time and lists the local path separately if it differs.
+
 ## DX cluster display
 
 The DX desk applies its band and mode filters to the local spot buffer for each
