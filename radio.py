@@ -1,10 +1,13 @@
 import asyncio
 import json
 import logging
+import math
 import os
 import re
+import sqlite3
 import time
 from collections import deque
+from time import monotonic, time_ns
 
 import aprslib
 
@@ -12,6 +15,7 @@ from storage import deliver
 from terminal import clean
 
 STATION = "IU1BOT-4"
+MESSAGE_INTERVAL = 120
 CALL = re.compile(r"[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?")
 SPOT = re.compile(
     r"DX de\s+([A-Z0-9/#-]+):?\s+(\d+(?:\.\d+)?)\s+(\S+)\s+(?:(.*?)\s+)?(\d{4})Z\b",
@@ -42,6 +46,7 @@ class Radio:
         self.state = dict.fromkeys(("DX", "RBN", "APRS"), "Connecting")
         self.writer = None
         self.verified = False
+        self.message_deadline = 0
         row = db.execute(
             "SELECT value FROM service_state WHERE name='last_beacon'"
         ).fetchone()
@@ -185,24 +190,61 @@ class Radio:
         if self.writer:
             self.writer.write(("#filter " + self.filters() + "\r\n").encode())
 
-    def packet(self, info):
-        if not self.verified or not self.writer:
+    def require_writer(self):
+        if not self.verified or not self.writer or self.writer.is_closing():
             raise ConnectionError("APRS-IS is offline or receive only.")
-        self.writer.write(f"{STATION}>APRS,TCPIP*:{info}\r\n".encode("ascii"))
+        return self.writer
+
+    def packet(self, info):
+        writer = self.require_writer()
+        writer.write(f"{STATION}>APRS,TCPIP*:{info}\r\n".encode("ascii"))
+
+    def message_wait(self):
+        # A monotonic deadline protects live sessions during clock adjustments.
+        # The persisted UTC deadline also covers service restarts.
+        row = self.db.execute(
+            "SELECT value FROM service_state WHERE name='aprs_message_after_ns'"
+        ).fetchone()
+        remaining = (row[0] - time_ns()) / 1_000_000_000 if row else 0
+        return math.ceil(max(0, remaining, self.message_deadline - monotonic()))
+
+    def check_message_limit(self):
+        wait = self.message_wait()
+        if wait:
+            raise ValueError(f"{STATION} is shared. Try again in {wait} s.")
 
     async def send(self, dest, user, text):
         body = f"BBS/{user}: {text}"
         if (
             not CALL.fullmatch(dest)
-            or not text
+            or not text.strip()
             or len(body) > 67
             or not body.isascii()
             or not body.isprintable()
             or any(c in body for c in "{|~")
         ):
             raise ValueError("Invalid address or message. APRS excludes {, | and ~.")
+        writer = self.require_writer()
+        self.check_message_limit()
+        now = time_ns()
+        # Claim the station in one autocommitted statement before any network
+        # output. Keep the claim if delivery becomes uncertain during drain.
+        try:
+            claimed = self.db.execute(
+                """INSERT INTO service_state(name, value) VALUES('aprs_message_after_ns', ?)
+                   ON CONFLICT(name) DO UPDATE SET value=excluded.value
+                   WHERE service_state.value <= ?""",
+                (now + MESSAGE_INTERVAL * 1_000_000_000, now),
+            ).rowcount
+        except sqlite3.Error as exc:
+            raise ConnectionError("APRS messaging temporarily unavailable.") from exc
+        if not claimed:
+            raise ValueError(
+                f"{STATION} is shared. Try again in {self.message_wait()} s."
+            )
+        self.message_deadline = monotonic() + MESSAGE_INTERVAL
         self.packet(f":{dest:<9}:{body}")
-        await self.writer.drain()
+        await writer.drain()
 
     def receive(self, line):
         # Keep last-heard metadata even for unrecognized APRS payload formats.

@@ -115,6 +115,14 @@ Skeds are stored in the BBS database with UTC start and end times. Any signed-in
 operator can post an appointment, withdraw their own, or contact another host by
 internal mail. Expired appointments are removed when the board is opened.
 
+## APRS messaging
+
+IU1BOT-4 allows one outgoing user message every 120 seconds across all
+accounts and sessions, including replies from Mail. The deadline persists
+in SQLite across restarts. A rejected message is never queued. A connection
+failure after submission keeps the interval reserved because delivery is
+uncertain. Automatic acknowledgements and scheduled beacons run independently.
+
 ## APRS station lookup
 
 Station lookup uses the [aprs.fi location API](https://aprs.fi/page/api)

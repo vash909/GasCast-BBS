@@ -27,7 +27,7 @@ from artwork import AMBER, WHITE, INK, LABEL, PALETTE
 from bulletins import FeedCache, cve_board, space_weather
 from dxspots import BANDS_KHZ, MODE_NAMES, SpotFilters, band_label, mode_label
 from propagation import BANDS, prediction
-from radio import CALL, STATION, Radio, utc
+from radio import CALL, MESSAGE_INTERVAL, STATION, Radio, utc
 from skeds import sked_board
 from storage import (
     DATA,
@@ -618,14 +618,12 @@ class Board:
             await t.ask("Enter to return > ")
 
     async def aprs_send(self, t, user, dest=None):
-        dest = (
-            dest
-            or (await t.ask("APRS destination including optional SSID > ", 9))
-            .strip()
-            .upper()
-        )
-        prefix = f"BBS/{user}: "
         try:
+            self.radio.check_message_limit()
+            if not dest:
+                address = await t.ask("APRS destination including optional SSID > ", 9)
+                dest = address.strip().upper()
+            prefix = f"BBS/{user}: "
             if not CALL.fullmatch(dest):
                 raise ValueError("Invalid APRS station.")
             body = await t.ask(
@@ -642,10 +640,15 @@ class Board:
     async def aprs(self, t, user):
         while True:
             t.page("APRS")
+            wait = self.radio.message_wait()
+            limit = f"One outgoing message per {MESSAGE_INTERVAL} s across all users."
+            if wait:
+                limit += f" Wait {wait} s."
             t.panel(
                 "APRS-IS",
                 [
                     f"{STATION}   {self.radio.state['APRS']}",
+                    limit,
                     "Incoming mail: use @username to address an operator. Other messages go to the sysop.",
                 ],
             )
