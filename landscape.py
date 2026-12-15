@@ -171,7 +171,9 @@ def landscape(cols, rows):
             " |____|_||__|",
         )
     )
-    if not large and rows == 9:
+    if rows == 8:
+        shack = ("   _||______", "  /:/:/:/:/\\", "  |[+]_||[]|")
+    elif rows == 9:
         # The compact home has four cells of height below the sign.
         shack = ("   _||______", "  /:/:/:/:/\\", " | [+] _ |[]|", " |____|_||__|")
     shack_x = mast_x - (len(shack[-1]) + cols // 9)

@@ -13,6 +13,9 @@ import textwrap
 from functools import lru_cache
 from pathlib import Path
 
+from activations import FEEDS, activations
+from club import Guide, latest_line, posts
+from vintage import retro
 from aprsfi import (
     SOURCE,
     LookupUnavailable,
@@ -90,6 +93,8 @@ class Board:
         self.forecast_slot = asyncio.Semaphore(1)
         self.weather_cache = FeedCache()
         self.cve_cache = FeedCache(min_interval=6.2)
+        self.guide = Guide(db)
+        self.activation_cache = {name: FeedCache(ttl=45) for name in FEEDS}
         self.sessions = 0
 
     async def login(self, t):
@@ -156,8 +161,9 @@ class Board:
             await t.negotiate()
             user = await self.login(t)
             dx_filters = SpotFilters()
+            portable = {name: SpotFilters() for name in FEEDS}
             while user:
-                t.home(system_info())
+                t.home(system_info(), latest_line(self.db))
                 choice = (await t.ask(f"{user} @ GasCast > ")).strip().lower()
                 if choice == "q":
                     break
@@ -182,6 +188,23 @@ class Board:
                     await space_weather(t, self.weather_cache)
                 elif choice == "9":
                     await sked_board(t, self.db, user, self.write_mail)
+                elif choice in ("s", "p"):
+                    source = "SOTA" if choice == "s" else "POTA"
+                    await activations(
+                        t,
+                        source,
+                        portable[source],
+                        self.activation_cache[source],
+                        self.select_filter,
+                    )
+                elif choice in ("w", "o"):
+                    await posts(
+                        t, self.db, user, "The Wall" if choice == "w" else "One Liners"
+                    )
+                elif choice == "d":
+                    await self.guide.browse(t)
+                elif choice == "r":
+                    await retro(t, user)
                 elif choice == "c":
                     await cve_board(t, self.cve_cache)
             t.write("73 from GasCast.\x1b[0m\n")
@@ -430,8 +453,8 @@ class Board:
                         )
                         await t.ask("Enter for articles > ")
 
-    async def select_filter(self, t, label, values, current):
-        t.page("DX Cluster")
+    async def select_filter(self, t, label, values, current, title="DX Cluster"):
+        t.page(title)
         notes = [
             "   ".join(values),
             "Enter keeps the current setting. All removes this filter.",
@@ -732,7 +755,7 @@ class Board:
 
 async def serve(db):
     board = Board(db)
-    tasks = []
+    tasks = [asyncio.create_task(board.guide.refresh_loop())]
     for name in ("DX", "RBN"):
         tasks.append(
             asyncio.create_task(

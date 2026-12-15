@@ -31,7 +31,8 @@ def fetch(url, limit):
 class FeedCache:
     """Bound memory and request frequency, coalesce concurrent reads, retain last good copy."""
 
-    def __init__(self, min_interval=0):
+    def __init__(self, min_interval=0, ttl=600):
+        self.ttl = ttl
         self.items = OrderedDict()
         self.lock = asyncio.Lock()
         self.min_interval = min_interval
@@ -46,7 +47,7 @@ class FeedCache:
                 self.next_request = time.monotonic() + self.min_interval
                 try:
                     value = await asyncio.to_thread(load, *args)
-                    notice, ttl = "", 600
+                    notice, ttl = "", self.ttl
                 except (
                     OSError,
                     HTTPException,

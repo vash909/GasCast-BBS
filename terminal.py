@@ -71,10 +71,18 @@ def rail(size):
     return PANEL + "/" * cap + GREY + "-" * (size - 2 * cap) + PANEL + "/" * cap + INK
 
 
+HOME_FOOTER = (("D", "BBS Guide"), ("Q", "Log off"))
 HOME_SECTIONS = (
     (
         "Local board",
-        (("1", "Mail"), ("2", "News"), ("7", "Members"), ("9", "Sked Board")),
+        (
+            ("1", "Mail"),
+            ("2", "News"),
+            ("7", "Members"),
+            ("9", "Sked Board"),
+            ("W", "The Wall"),
+            ("O", "One Liners"),
+        ),
     ),
     (
         "Radio desk",
@@ -84,9 +92,11 @@ HOME_SECTIONS = (
             ("5", "HF / VOACAP"),
             ("6", "APRS"),
             ("8", "Space Weather"),
+            ("S", "SOTA"),
+            ("P", "POTA"),
         ),
     ),
-    ("Unix desk", (("C", "Daily CVEs"),)),
+    ("Unix & Retro", (("C", "Daily CVEs"), ("R", "CP/M & BASIC"))),
 )
 
 
@@ -204,6 +214,18 @@ class Terminal:
             raise EOFError
         self._decode(data)
 
+    async def read_key(self):
+        while True:
+            while not self._keys:
+                await self._read()
+            key = self._keys.popleft()
+            if self.skip_lf:
+                self.skip_lf = False
+                if key in (0, 10):
+                    continue
+            self.skip_lf = key == 13
+            return key
+
     async def negotiate(self):
         self.w.write(bytes((IAC, WILL, ECHO, IAC, WILL, SGA, IAC, DO, NAWS)))
         await self.w.drain()
@@ -304,7 +326,7 @@ class Terminal:
             self.write("\n")
         self.write(rail(self.span) + "\n")
 
-    def home(self, info):
+    def home(self, info, liner=""):
         span = self.span
         paired = span >= 72
         left = min(58, (span - 5) * 44 // 100) if paired else span
@@ -340,10 +362,12 @@ class Terminal:
                 menu_width = left if self.rows < 29 else left - 4
                 rows = command_rows(commands, menu_width, menu_width // 2)
                 if self.rows < 29:
-                    menu.extend([tab(title, left), *rows])
+                    if title != "Local board":
+                        menu.append(tab(title, left))
+                    menu.extend(rows)
                 else:
                     menu.extend(panel_lines(title, rows, left))
-            menu.append(menu_key("Q", "Log off"))
+            menu.extend(command_rows(HOME_FOOTER, left, left // 2))
             station.insert(0, tab("STATION", right))
             receiver = painted(RECEIVER)
             space = len(menu) - len(station)
@@ -374,8 +398,11 @@ class Terminal:
             body.append(border)
         else:
             commands = [item for _, section in HOME_SECTIONS for item in section]
-            menu = command_rows([*commands, ("Q", "Log off")], span)
-            body = [tab("MAIN MENU", left), *menu, tab("STATION", right), *station]
+            menu = command_rows([*commands, *HOME_FOOTER], span)
+            if len(menu) + len(station) + 4 > self.rows:
+                body = [*menu, *station]
+            else:
+                body = [tab("MAIN MENU", left), *menu, tab("STATION", right), *station]
 
         self.masthead("GASCAST  /  AMATEUR RADIO")
         height = min(24, self.rows - len(body) - 3)
@@ -383,6 +410,9 @@ class Terminal:
             self.write("\n".join(landscape(span, height)) + "\n")
         for line in body:
             self.write(line + "\n")
+
+        if liner and self.page_lines < self.rows - 1:
+            self.write(AMBER + "> " + INK + clean(liner)[: span - 2] + "\n")
 
     def paragraph(self, s):
         for line in s.splitlines():
@@ -399,15 +429,8 @@ class Terminal:
         overflow = False
         async with asyncio.timeout(600):
             while True:
-                while not self._keys:
-                    await self._read()
-                b = self._keys.popleft()
-                if self.skip_lf:
-                    self.skip_lf = False
-                    if b in (0, 10):
-                        continue
+                b = await self.read_key()
                 if b in (10, 13):
-                    self.skip_lf = b == 13
                     if self.echo or secret:
                         self.write("\n")
                     if overflow:

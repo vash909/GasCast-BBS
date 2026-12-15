@@ -63,7 +63,38 @@ The account, mailbox, article and station database is
 `/var/lib/gascast/bbs.sqlite`. For a live backup use SQLite's backup API.
 For an offline backup stop the service and copy the entire data directory.
 
+## CP/M and BBC BASIC
+
+Build the emulator once on Alpine, from the project root. The build downloads
+and verifies the pinned sources, system image and BASIC archive. It needs a C
+compiler only during installation.
+
+```sh
+apk add --virtual .gascast-retro-build gcc musl-dev
+python3 retro/build.py /opt/gascast-retro
+apk del .gascast-retro-build
+```
+
+The console uses [superzazu/z80](https://github.com/superzazu/z80), the
+[z80pack CP/M 2.2 disk](https://github.com/udo-munk/z80pack) and the generic
+[BBC BASIC for Z80](https://www.bbcbasic.co.uk/bbcbasic/z80basic.html)
+distribution. Keep the original archive and notices with the installation.
+Set `GASCAST_RETRO` to override the runtime directory. A: contains read-only
+system tools. B: is a private disk under `$GASCAST_DATA/disks`. Back up these
+images while the service is stopped. Each user can open one console, limited
+to 30 minutes and 60 CPU seconds. Tilde exits to the Retro menu.
+
 ## Public desks
+
+SOTA uses the public [SpottedHam feed](https://www.spottedham.com/ham-radio-spot-feed-api.php)
+and POTA reads [active parks](https://api.pota.app/spot/activator).
+Both are fetched on demand and cached for 45 seconds. Spot frequencies
+are displayed in kHz. Each session has independent band and mode filters.
+
+The BBS directory checks for the monthly [Telnet BBS Guide](https://www.telnetbbsguide.com/lists/download-list/)
+at startup, every six hours and when opened. It stores the latest successful
+Telnet listing in SQLite. Public Wall posts and One Liners can be removed
+by their author or the original sysop account.
 
 Space Weather reads the [NOAA WWV bulletin](https://services.swpc.noaa.gov/text/wwv.txt)
 and [planetary Kp observations](https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json).

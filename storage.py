@@ -32,6 +32,13 @@ def database():
             locator TEXT NOT NULL, note TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS skeds_start ON skeds(start,id);
         CREATE INDEX IF NOT EXISTS skeds_finish ON skeds(finish);
+        CREATE TABLE IF NOT EXISTS posts(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
+            author TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
+            created TEXT DEFAULT CURRENT_TIMESTAMP, body TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS posts_by_kind ON posts(kind,id);
+        CREATE TABLE IF NOT EXISTS bbs_guide(
+            id INTEGER PRIMARY KEY, edition TEXT NOT NULL, listing TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS stations(call TEXT PRIMARY KEY, seen INTEGER, details TEXT);
         CREATE TABLE IF NOT EXISTS receipts(sender TEXT, token TEXT, body TEXT, seen INTEGER,
             PRIMARY KEY(sender,token));

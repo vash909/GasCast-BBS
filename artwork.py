@@ -47,6 +47,10 @@ PALETTE = {
 
 # Five-row sign lettering. The additional column on the right is a shadow.
 GLYPHS = {
+    "O": (" ### ", "## ##", "## ##", "## ##", " ### "),
+    "Z": ("#####", "   ##", "  ## ", " ##  ", "#####"),
+    "8": (" ### ", "## ##", " ### ", "## ##", " ### "),
+    "0": (" ### ", "## ##", "#####", "## ##", " ### "),
     "A": (" ### ", "## ##", "#####", "## ##", "## ##"),
     "B": ("#### ", "## ##", "#### ", "## ##", "#### "),
     "C": (" ####", "##   ", "##   ", "##   ", " ####"),
@@ -71,6 +75,12 @@ GLYPHS = {
 }
 
 SIGN_NAMES = {
+    "SOTA": "SOTA",
+    "POTA": "POTA",
+    "BBS Directory": "BBS",
+    "The Wall": "WALL",
+    "One Liners": "LINE",
+    "Retro": "Z80",
     "Mail": "MAIL",
     "Members": "CREW",
     "News": "NEWS",
@@ -129,6 +139,103 @@ RECEIVER = r"""
 
 # Each pair is a complete instrument or scene and its wide-screen companion.
 SCENES = {
+    "SOTA": (
+        r"""
+                  {a}|{gold} SOTA {a}
+                  {w}|
+       {w}/\        {sky}/\{w}          /\
+      {sky}/  \{w}      {paper}/  \{w}        {sky}/  \
+  {sea}___/ /\ \____/ /\ \______/{shade}____\__
+{shade} /___/  \_____/ /  \ \____/  /\  \_\
+""",
+        r"""
+   {a}|       {sky}.------------.
+   {a}| {case}_____{case}| {lcd}  7032 kHz {case}|
+  {sea}[#]{case}     |------------|
+  {sea}|O|{case}     | {gold}CW{case}   ( o ) |
+  {sea}'-'{shade}     '------------'
+""",
+    ),
+    "POTA": (
+        r"""
+       {a}|           {w}/\       {a}.{gold}---{a}.
+      {i}-+-   {w}/\    {sea}/  \{w}     {gold}(   )
+       {i}|   {sea}/  \  /____\      {o}'-'
+      {steel}/X\ {sea}/____\ /    \{t}   /\
+     {sea}/_X_\ {t} ||  {sea}/______\ {t}/__\
+ {shade}____|___|__||_____| |___|[]|__
+""",
+        r"""
+  {a}*  {w}.--------------.
+  {a}|  {case}| {gold} PARKS ON AIR {case}|
+  {a}|  {sea}|______________|
+  {a}|       {w}||  ||
+{shade}__|_______||__||______
+""",
+    ),
+    "Retro": (
+        r"""
+ {sky}.-----------------.  {case}.--------.
+ {case}| {shade} .------------. {case}|  | {sea}====== {case}|
+ {case}| {shade} |{lcd} A>DIR      {shade}| {case}|  | {gold} A:   {case}|
+ {case}| {shade} |{lcd} BBCBASIC   {shade}| {case}|  | {sea}====== {case}|
+ {case}| {shade} '------------' {case}|  | {gold} B:   {case}|
+ {sea}'------{gold} Z80 {sea}------'  {sea}'--------'
+""",
+        r"""
+    {case}.----------------.
+   {paper}/ [][] [][] [][] /
+  {paper}/ [][][][][][][] /
+ {paper}/ [] [_______] []/
+{sea}'----------------'
+""",
+    ),
+    "BBS Directory": (
+        r"""
+ {a}.--.                 .--.
+ {gold}|01|{a}-----{case}[ MODEM ]{a}----{gold}|02|
+ {o}'--'         {w}|        {o}'--'
+     {w}.-------+-------.
+  {case}[ BBS ]  {gold}[ BBS ]  {case}[ BBS ]
+""",
+        r"""
+   {sky}.---------------------.
+   {case}| {gold}RX{case} {lcd}o{case}  {gold}TX{case} {lcd}o{case}  {gold}DCD{case} {lcd}o{case}   |
+   {sea}|---------------------|
+   {shade}'---------------------'
+""",
+    ),
+    "The Wall": (
+        r"""
+{shade}.___||________||____||_____.
+{case}|_____|{gold}  73 DE GASCAST {case}|___|
+{shade}|__|_______|______|________|
+{case}|_____|_______|_______|____|
+{shade}'__|_______|______|________'
+""",
+        r"""
+       {a}/|
+      {gold}/ /
+     {gold}/ /
+    {paper}/_/
+ {o}..{w}/
+""",
+    ),
+    "One Liners": (
+        r"""
+ {gold}.------------------------.
+ {gold}| {case} CQ CQ CQ ... 73!      {gold}|
+ {gold}'------.   .-------------'
+         {a}\ /
+          {o}V
+""",
+        r"""
+   {case}.----------------.
+   {case}| {lcd} > HELLO!      {case}|
+   {sea}'----------------'
+      {shade}'----------'
+""",
+    ),
     "Space Weather": (
         r"""
 {a}     \   |   /        {b}.   *    .        {t}.-.

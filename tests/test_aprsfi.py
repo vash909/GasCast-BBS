@@ -142,7 +142,7 @@ class StationCardTests(unittest.IsolatedAsyncioTestCase):
     async def test_multiple_matches_and_paginated_report(self):
         rows = [
             {"name": "TEST"},
-            {"name": "TEST-1", "comment": "x" * 900 + "\x1b[2JEND"},
+            {"name": "TEST-1", "comment": "x" * 1400 + "\x1b[2JEND"},
         ]
         screens = await self.lookup(rows, ["TEST", "2", "", "", "b"])
         self.assertIn("Station number", screens[2])
